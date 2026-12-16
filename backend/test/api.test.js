@@ -149,6 +149,30 @@ test("serves Swagger UI and documents the generated session endpoints", async ()
   assert.ok(document.paths["/api/sessions/{id}/status"].patch);
 });
 
+test("seeds an admin without changing an existing password or promoting a viewer", async () => {
+  const seed = (email, password) =>
+    run("pnpm", ["exec", "prisma", "db", "seed"], {
+      env: {
+        ...process.env,
+        DATABASE_URL: schemaUrl.href,
+        SEED_ADMIN_EMAIL: email,
+        SEED_ADMIN_PASSWORD: password,
+      },
+    });
+  const email = "seeded@example.test";
+  await seed("Seeded@Example.Test", password);
+  await seed(email, "a-different-test-password");
+  await login(email);
+  await assert.rejects(
+    seed("viewer@example.test", password),
+    /non-admin account/,
+  );
+  const viewer = await prisma.authAccount.findUniqueOrThrow({
+    where: { email: "viewer@example.test" },
+  });
+  assert.equal(viewer.role, "viewer");
+});
+
 test("health reports database readiness", async () => {
   const response = await request("/health");
   assert.equal(response.status, 200);

@@ -32,6 +32,21 @@ AUTH_SECURE_COOKIE=false PORT=4000 pnpm --filter fitness-sessions-api start
 
 In a second terminal, run `pnpm --filter fitness-sessions-web dev`. The frontend defaults to `API_INTERNAL_URL=http://127.0.0.1:4000`. Use `pnpm build` for the production build. Use a separate, disposable PostgreSQL database for `TEST_DATABASE_URL`, then run `pnpm test`. The API tests create and remove a randomly named schema. Frontend tests run in jsdom and do not require PostgreSQL.
 
+## Seed an admin account
+
+Apply migrations and build the backend first. From the monorepo root, with `DATABASE_URL` set, run:
+
+```sh
+printf 'Admin password (12 to 128 characters): '
+IFS= read -rs SEED_ADMIN_PASSWORD
+printf '\n'
+SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" \
+  pnpm --filter fitness-sessions-api exec prisma db seed
+unset SEED_ADMIN_PASSWORD
+```
+
+Replace `you@example.com` with your sign-in email. The seed creates an admin account, stores a password hash, and does not reset an existing admin password or promote a viewer. Never commit the seed password.
+
 ## Create a workspace account
 
 Formline has no default account. Apply migrations and build the backend, then run the following from the monorepo root with `DATABASE_URL` set. Replace the email address with your own. Use `viewer` instead of `admin` for read-only access.

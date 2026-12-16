@@ -8,6 +8,6 @@
 docs
 *.log
 
-backend/src/generated/prisma
+backend/src/generated
 
 backend/dist

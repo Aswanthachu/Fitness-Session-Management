@@ -13,12 +13,13 @@
     "experimentalDecorators": true,
     "rewriteRelativeImportExtensions": true,
     "rootDir": ".",
-    "outDir": "dist",
+    "outDir": "../dist",
     "skipLibCheck": true
   },
   "include": [
-    "index.ts",
-    "routes/**/*.ts",
-    "src/**/*.ts"
+    "**/*.ts"
+  ],
+  "exclude": [
+    "prisma/prisma.config.ts"
   ]
 }

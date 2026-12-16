@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { createApp } from "../dist/index.js";
-import { hashPassword } from "../dist/src/helper/auth/password.js";
-import { createPrisma } from "../dist/src/helper/db/prisma.js";
+import { createApp } from "../../dist/index.js";
+import { hashPassword } from "../../dist/helper/auth/password.js";
+import { createPrisma } from "../../dist/helper/db/prisma.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 const run = promisify(execFile);
 const migration = "20261216000100_initial_sessions";
 const runMigration = (url, ...args) =>
-  run("pnpm", ["exec", "prisma", "migrate", ...args], {
+  run("pnpm", ["exec", "prisma", "migrate", ...args, "--config", "src/prisma/prisma.config.ts"], {
     env: { ...process.env, DATABASE_URL: url.href },
   });
 
@@ -151,7 +151,7 @@ test("serves Swagger UI and documents the generated session endpoints", async ()
 
 test("seeds an admin without changing an existing password or promoting a viewer", async () => {
   const seed = (email, password) =>
-    run("pnpm", ["exec", "prisma", "db", "seed"], {
+    run("pnpm", ["seed"], {
       env: {
         ...process.env,
         DATABASE_URL: schemaUrl.href,

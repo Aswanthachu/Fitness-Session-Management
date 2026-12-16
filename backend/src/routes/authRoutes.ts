@@ -2,10 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Express, Request, RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import type { PrismaClient } from "../src/generated/prisma/client.ts";
-import { verifyPassword } from "../src/helper/auth/password.ts";
-import { failure } from "../src/helper/httpErrors.ts";
-import { validate } from "../src/helper/validation/validate.ts";
+import type { PrismaClient } from "../generated/prisma/client.ts";
+import { verifyPassword } from "../helper/auth/password.ts";
+import { failure } from "../helper/httpErrors.ts";
+import { validate } from "../helper/validation/validate.ts";
 
 const cookieName = "formline_session";
 const lifetime = 8 * 60 * 60 * 1000;

@@ -1,13 +1,13 @@
 import { pathToFileURL } from "node:url";
 import express from "express";
 import { registerAuthorization } from "./routes/authRoutes.ts";
-import { RegisterRoutes } from "./routes/routes.js";
-import { bindSessionRepository } from "./src/controller/sessionController.ts";
-import type { PrismaClient } from "./src/generated/prisma/client.ts";
-import { createPrisma } from "./src/helper/db/prisma.ts";
-import { failure, handleError } from "./src/helper/httpErrors.ts";
-import { setupSwagger } from "./src/helper/utils/swaggerSetup.ts";
-import { createRepository } from "./src/repo/sessionRepo.ts";
+import { RegisterRoutes } from "./generated/routes/routes.js";
+import { bindSessionRepository } from "./controller/sessionController.ts";
+import type { PrismaClient } from "./generated/prisma/client.ts";
+import { createPrisma } from "./helper/db/prisma.ts";
+import { failure, handleError } from "./helper/httpErrors.ts";
+import { setupSwagger } from "./helper/utils/swaggerSetup.ts";
+import { createRepository } from "./repo/sessionRepo.ts";
 
 export function createApp(
   prisma: PrismaClient,

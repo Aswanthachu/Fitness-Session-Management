@@ -9,6 +9,6 @@ coverage/
 *.log
 .DS_Store
 
-/backend/src/generated/prisma/
+/backend/src/generated/
 
 /backend/dist/

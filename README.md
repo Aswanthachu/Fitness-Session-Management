@@ -41,7 +41,7 @@ printf 'Admin password (12 to 128 characters): '
 IFS= read -rs SEED_ADMIN_PASSWORD
 printf '\n'
 SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD" \
-  pnpm --filter fitness-sessions-api exec prisma db seed
+  pnpm --filter fitness-sessions-api seed
 unset SEED_ADMIN_PASSWORD
 ```
 
@@ -55,20 +55,20 @@ Formline has no default account. Apply migrations and build the backend, then ru
 printf 'Password (12 or more characters): '
 IFS= read -rs FORM_PASSWORD
 printf '\n'
-printf '%s' "$FORM_PASSWORD" | pnpm --filter fitness-sessions-api exec node scripts/create-account.mjs you@example.com admin
+printf '%s' "$FORM_PASSWORD" | pnpm --filter fitness-sessions-api exec node src/scripts/create-account.mjs you@example.com admin
 unset FORM_PASSWORD
 ```
 
-For Compose, replace the `pnpm` command in the pipeline with `docker compose exec -T api node backend/scripts/create-account.mjs you@example.com admin`. Run account creation only from a trusted shell with database access. There is no public sign-up endpoint.
+For Compose, replace the `pnpm` command in the pipeline with `docker compose exec -T api node backend/src/scripts/create-account.mjs you@example.com admin`. Run account creation only from a trusted shell with database access. There is no public sign-up endpoint.
 
 Admins can create, edit, delete, and change session status. Viewers can list and view sessions. The API returns `401` without a valid session and `403` for disallowed writes. Sessions expire after eight hours and are revoked on sign-out. Passwords and session tokens are stored as hashes. Browser cookies are HTTP-only, and the web client sends a same-origin request header on writes. Set `AUTH_SECURE_COOKIE=false` only for local HTTP. The login limiter is per process; use an edge rate limiter for deployment across multiple replicas.
 
 ## Architecture
 
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend/index.ts` starts Express and registers routes from `backend/routes/routes.ts`. TSOA generates the routes and `backend/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
+- `backend/src/index.ts` starts Express and registers routes from `backend/src/generated/routes/routes.ts`. TSOA generates the routes and `backend/src/generated/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
 - The backend follows the Micro-ATS entry point, TSOA controllers, generated routes, and Swagger layout. It uses Prisma and PostgreSQL instead of Mongoose and MongoDB. The backend build generates Prisma Client, generates routes and the OpenAPI spec, and compiles TypeScript. Run `pnpm --filter fitness-sessions-api tsoa:generate` after changing a controller. Do not edit the generated files by hand.
-- `backend/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
+- `backend/src/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
 - The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.
 - The initial dashboard shell is static. It makes one uncached list request. Search, status filters, and six-row pages work without network requests. Mutation responses update the local list without a refetch. This keeps the small admin workload simple. Use server-side search, pagination, and aggregate queries before growing to large schedules.
 - The API accepts timezone-qualified ISO 8601 timestamps and returns UTC. The dashboard displays time in the browser's time zone. **Upcoming** counts Scheduled sessions that start now or later. **Completed** counts every Completed session. **Total** includes all statuses.
@@ -77,10 +77,10 @@ Admins can create, edit, delete, and change session status. Viewers can list and
 
 - Run one Prisma Client per API process. `DB_POOL_MAX` defaults to 10 per replica. Budget the sum across replicas below PostgreSQL's connection limit. Reserve connections for migrations and operations. Keep transactions short. Point the migration job at a direct database connection if the API uses an external connection pooler.
 - The `(starts_at, id)` index supports stable schedule ordering. Foreign key indexes support joins and relationship checks. The existing dashboard still loads the whole schedule. Add server-side cursor pagination and indexed filtering before using it for large datasets.
-- A new database needs only `pnpm migrate`. For a database already initialized with the old SQL runner, take a backup and confirm that it has exactly the tables, indexes, and constraints in `backend/prisma/migrations/20261216000100_initial_sessions/migration.sql`. Do not baseline an empty or partially migrated database. With `DATABASE_URL` set to that verified database, record the initial migration once, then deploy:
+- A new database needs only `pnpm migrate`. For a database already initialized with the old SQL runner, take a backup and confirm that it has exactly the tables, indexes, and constraints in `backend/src/prisma/migrations/20261216000100_initial_sessions/migration.sql`. Do not baseline an empty or partially migrated database. With `DATABASE_URL` set to that verified database, record the initial migration once, then deploy:
 
 ```sh
-pnpm --filter fitness-sessions-api exec prisma migrate resolve --applied 20261216000100_initial_sessions
+pnpm --filter fitness-sessions-api exec prisma migrate resolve --applied 20261216000100_initial_sessions --config src/prisma/prisma.config.ts
 pnpm migrate
 ```
 

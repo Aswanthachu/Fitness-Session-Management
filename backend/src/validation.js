@@ -1,0 +1,25 @@
+import { z } from "zod";
+
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((value) => !value.includes("\0"), "Remove null characters.");
+const status = z.enum(["Scheduled", "In Progress", "Completed", "Cancelled"]);
+export const sessionId = z.uuid();
+export const sessionInput = z.strictObject({
+  title: name,
+  clientName: name,
+  trainerName: name,
+  startsAt: z.iso
+    .datetime({ offset: true })
+    .refine(
+      (value) =>
+        value.slice(0, 4) !== "0000" && Number.isFinite(Date.parse(value)),
+      "Enter a valid date and time with a time zone.",
+    ),
+  durationMinutes: z.number().int().min(1).max(1440),
+  status,
+});
+export const statusInput = z.strictObject({ status });

@@ -1,0 +1,16 @@
+import type { ReactNode } from "react";
+import "@fontsource-variable/manrope/wght.css";
+import "../styles/global.css";
+
+export const metadata = {
+  title: "Tempo | Fitness session management",
+  description: "Plan, manage, and track your fitness training sessions.",
+};
+
+export default function RootLayout({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}

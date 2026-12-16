@@ -1,0 +1,48 @@
+name: Fitness application CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_DATABASE_URL: postgresql://tempo@127.0.0.1:5432/tempo_test
+      NEXT_TELEMETRY_DISABLED: '1'
+    services:
+      postgres:
+        image: postgres:18-bookworm
+        env:
+          POSTGRES_USER: tempo
+          POSTGRES_DB: tempo_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -h 127.0.0.1 -U tempo -d tempo_test'
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - name: Build container images
+        run: docker compose build
+      - name: Smoke test the Compose stack
+        run: |
+          docker compose up -d --wait --wait-timeout 90
+          curl --fail --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/
+          curl --fail --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/api/sessions
+      - name: Print container logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Remove ephemeral containers and data
+        if: always()
+        run: docker compose down -v

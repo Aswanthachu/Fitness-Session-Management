@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { createPrisma } from "../../dist/helper/db/prisma.js";
-import { hashPassword } from "../../dist/helper/auth/password.js";
+import { createPrisma } from "../../dist/infrastructure/database/prisma.js";
+import { hashPassword } from "../../dist/modules/auth/password.js";
 
 const [emailArg, roleArg] = process.argv.slice(2);
 const email = z.email().parse(emailArg?.trim().toLowerCase());

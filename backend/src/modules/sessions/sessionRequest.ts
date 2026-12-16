@@ -6,7 +6,12 @@ const name = z
   .min(1)
   .max(120)
   .refine((value) => !value.includes("\0"), "Remove null characters.");
-export const sessionStatus = z.enum(["Scheduled", "In Progress", "Completed", "Cancelled"]);
+export const sessionStatus = z.enum([
+  "Scheduled",
+  "In Progress",
+  "Completed",
+  "Cancelled",
+]);
 export const sessionId = z.uuid();
 export const sessionInput = z.strictObject({
   title: name,

@@ -1,7 +1,7 @@
-import { Prisma } from "../generated/prisma/client.ts";
-import type { PrismaClient } from "../generated/prisma/client.ts";
-import type { Session } from "../model/session.ts";
-import { sessionStatus, type SessionInput } from "../request/request.ts";
+import { Prisma } from "../../generated/prisma/client.ts";
+import type { PrismaClient } from "../../generated/prisma/client.ts";
+import type { Session } from "./session.ts";
+import { sessionStatus, type SessionInput } from "./sessionRequest.ts";
 
 const selection = {
   id: true,

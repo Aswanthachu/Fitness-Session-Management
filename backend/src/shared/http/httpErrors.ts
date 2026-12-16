@@ -1,5 +1,5 @@
 import type { ErrorRequestHandler, Response } from "express";
-import { ValidationError } from "./validation/validate.ts";
+import { ValidationError } from "./validate.ts";
 
 export function failure(
   res: Response,

@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import express from "express";
+import { registerAuthorization } from "./routes/authRoutes.ts";
 import { RegisterRoutes } from "./routes/routes.js";
 import { bindSessionRepository } from "./src/controller/sessionController.ts";
 import type { PrismaClient } from "./src/generated/prisma/client.ts";
@@ -8,7 +9,10 @@ import { failure, handleError } from "./src/helper/httpErrors.ts";
 import { setupSwagger } from "./src/helper/utils/swaggerSetup.ts";
 import { createRepository } from "./src/repo/sessionRepo.ts";
 
-export function createApp(prisma: PrismaClient) {
+export function createApp(
+  prisma: PrismaClient,
+  secureCookies = process.env.AUTH_SECURE_COOKIE !== "false",
+) {
   const app = express();
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
@@ -31,6 +35,7 @@ export function createApp(prisma: PrismaClient) {
     }
   });
   bindSessionRepository(app, createRepository(prisma));
+  registerAuthorization(app, prisma, secureCookies);
   RegisterRoutes(app);
   app.use((_req, res) => failure(res, 404, "NOT_FOUND", "Route not found."));
   app.use(handleError);

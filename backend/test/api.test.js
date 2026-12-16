@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { createApp } from "../dist/index.js";
+import { hashPassword } from "../dist/src/helper/auth/password.js";
 import { createPrisma } from "../dist/src/helper/db/prisma.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -31,6 +32,8 @@ schemaUrl.searchParams.set("schema", schema);
 const prisma = createPrisma(schemaUrl.href);
 let server;
 let base;
+let adminCookie;
+const password = "local-test-password-only";
 
 before(async () => {
   await admin.query(`CREATE SCHEMA ${schema}`);
@@ -38,9 +41,17 @@ before(async () => {
     await runMigration(schemaUrl, "deploy");
   }
   await new Promise((resolve) => {
-    server = createApp(prisma).listen(0, "127.0.0.1", resolve);
+    server = createApp(prisma, false).listen(0, "127.0.0.1", resolve);
   });
   base = `http://127.0.0.1:${server.address().port}`;
+  const passwordHash = await hashPassword(password);
+  await prisma.authAccount.createMany({
+    data: [
+      { email: "admin@example.test", role: "admin", passwordHash },
+      { email: "viewer@example.test", role: "viewer", passwordHash },
+    ],
+  });
+  adminCookie = await login("admin@example.test");
 });
 
 after(async () => {
@@ -54,14 +65,36 @@ after(async () => {
   }
 });
 
-function request(path, method = "GET", body) {
+function request(
+  path,
+  method = "GET",
+  body,
+  cookie = adminCookie,
+  marker = true,
+) {
+  const headers = new Headers();
+  if (cookie) headers.set("Cookie", cookie);
+  if (marker) headers.set("X-Formline-Request", "1");
+  if (body !== undefined) headers.set("Content-Type", "application/json");
   return fetch(`${base}${path}`, {
     method,
-    ...(body !== undefined && {
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+async function login(email) {
+  const res = await request(
+    "/api/auth/login",
+    "POST",
+    { email, password },
+    null,
+  );
+  assert.equal(res.status, 200);
+  const cookie = res.headers.get("set-cookie");
+  assert.match(cookie, /HttpOnly/i);
+  assert.match(cookie, /SameSite=Lax/i);
+  return cookie.split(";")[0];
 }
 
 const session = {
@@ -176,7 +209,11 @@ test("rejects invalid date, duration, status, names, unknown fields, IDs, and ma
   assert.equal((await request("/api/sessions/not-an-id")).status, 400);
   const badJson = await fetch(`${base}/api/sessions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: adminCookie,
+      "X-Formline-Request": "1",
+    },
     body: "{",
   });
   assert.equal(badJson.status, 400);
@@ -212,5 +249,66 @@ test("concurrent creates reuse named records and the database enforces constrain
     (error) =>
       ["23001", "23503"].includes(error.code) &&
       error.constraint === "sessions_client_id_fkey",
+  );
+});
+
+test("requires sign-in, prevents viewer writes, and revokes a signed-out session", async () => {
+  assert.equal(
+    (await request("/api/sessions", "GET", undefined, null)).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(
+        "/api/auth/login",
+        "POST",
+        { email: "admin@example.test", password: "incorrect" },
+        null,
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await request(
+        "/api/auth/login",
+        "POST",
+        { email: "viewer@example.test", password },
+        null,
+        false,
+      )
+    ).status,
+    403,
+  );
+  const viewer = await login("viewer@example.test");
+  assert.equal(
+    (await request("/api/sessions", "GET", undefined, viewer)).status,
+    200,
+  );
+  assert.equal(
+    (await request("/api/sessions", "POST", session, viewer)).status,
+    403,
+  );
+  assert.equal(
+    (await request("/api/sessions", "DELETE", undefined, viewer)).status,
+    403,
+  );
+  assert.equal(
+    (await (await request("/api/auth/me", "GET", undefined, viewer)).json())
+      .data.role,
+    "viewer",
+  );
+  assert.equal(
+    (await request("/api/sessions", "POST", session, adminCookie, false))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await request("/api/auth/logout", "POST", undefined, viewer)).status,
+    204,
+  );
+  assert.equal(
+    (await request("/api/sessions", "GET", undefined, viewer)).status,
+    401,
   );
 });

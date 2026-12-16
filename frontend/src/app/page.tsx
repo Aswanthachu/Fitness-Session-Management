@@ -1,5 +1,5 @@
-import Dashboard from "../components/dashboard";
+import AccessGate from "../components/access-gate";
 
 export default function Page() {
-  return <Dashboard />;
+  return <AccessGate />;
 }

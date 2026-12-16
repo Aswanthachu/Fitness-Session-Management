@@ -33,6 +33,7 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/backend/node_modules ./backend/node_modules
 COPY --chown=node:node backend/package.json ./backend/
 COPY --from=build --chown=node:node /app/backend/dist ./backend/dist
+COPY --chown=node:node backend/scripts ./backend/scripts
 USER node
 EXPOSE 4000
 CMD ["node", "backend/dist/index.js"]

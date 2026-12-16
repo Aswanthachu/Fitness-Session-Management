@@ -39,7 +39,8 @@ jobs:
         run: |
           docker compose up -d --wait --wait-timeout 90
           curl --fail --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/
-          curl --fail --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:3000/api/sessions
+          status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/sessions)
+          test "$status" = 401
       - name: Print container logs on failure
         if: failure()
         run: docker compose logs

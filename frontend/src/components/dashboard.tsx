@@ -78,12 +78,17 @@ async function request(
   const response = await fetch(`/api/sessions${path}`, {
     method,
     signal,
+    headers: {
+      "X-Formline-Request": "1",
+      ...(body !== undefined && { "Content-Type": "application/json" }),
+    },
     ...(body !== undefined && {
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
   });
   if (!response.ok) {
+    if (response.status === 401)
+      window.dispatchEvent(new Event("formline:unauthorized"));
     const result = await response.json();
     const detail = result.error?.details?.[0];
     throw new Error(
@@ -291,7 +296,13 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({
+  canWrite = true,
+  onSignOut,
+}: {
+  canWrite?: boolean;
+  onSignOut?: () => Promise<void>;
+}) {
   const [rows, setRows] = useState<Session[]>([]);
   const [now, setNow] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -362,6 +373,7 @@ export default function Dashboard() {
   const busy = loading || pending || changing !== null;
 
   function show(modal: Modal) {
+    if (modal.mode !== "view" && !canWrite) return;
     setFormError("");
     setNotice("");
     setDialog(modal);
@@ -375,7 +387,7 @@ export default function Dashboard() {
     );
   }
   async function submit(input?: SessionInput) {
-    if (busy || !dialog || dialog.mode === "view") return;
+    if (!canWrite || busy || !dialog || dialog.mode === "view") return;
     setPending(true);
     setFormError("");
     try {
@@ -401,7 +413,7 @@ export default function Dashboard() {
   }
   async function changeStatus(row: Session, value: string) {
     const status = statuses.find((option) => option === value);
-    if (busy || !status) return;
+    if (!canWrite || busy || !status) return;
     setChanging(row.id);
     setError("");
     setNotice("");
@@ -465,7 +477,22 @@ export default function Dashboard() {
         <div className="sidebar-foot">
           <span className="avatar admin-avatar">TA</span>
           <div>
-            Training Admin<small>Operations workspace</small>
+            {canWrite ? "Training Admin" : "Viewer"}
+            <small>Operations workspace</small>
+            {onSignOut && (
+              <button
+                type="button"
+                className="sign-out"
+                onClick={() => {
+                  setError("");
+                  void onSignOut().catch(() =>
+                    setError("Could not sign out. Try again."),
+                  );
+                }}
+              >
+                Sign out
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -497,6 +524,7 @@ export default function Dashboard() {
             <button
               className="primary hero-button"
               onClick={() => show({ mode: "create" })}
+              hidden={!canWrite}
               disabled={busy || loading}
             >
               <Plus size={18} /> New session
@@ -646,7 +674,7 @@ export default function Dashboard() {
                           <select
                             aria-label={`Status for ${row.title}`}
                             value={row.status}
-                            disabled={busy}
+                            disabled={busy || !canWrite}
                             onChange={(event) =>
                               changeStatus(row, event.target.value)
                             }
@@ -674,6 +702,7 @@ export default function Dashboard() {
                             aria-label={`Edit ${row.title}`}
                             title="Edit"
                             disabled={busy}
+                            hidden={!canWrite}
                             onClick={() => show({ mode: "edit", row })}
                           >
                             <Pencil size={15} />
@@ -684,6 +713,7 @@ export default function Dashboard() {
                             aria-label={`Delete ${row.title}`}
                             title="Delete"
                             disabled={busy}
+                            hidden={!canWrite}
                             onClick={() => show({ mode: "delete", row })}
                           >
                             <Trash2 size={16} />

@@ -1,7 +1,6 @@
 @import "tailwindcss";
 
 :root {
-  --frame: #cbdcb0;
   --canvas: #0b0d0b;
   --panel: #20231f;
   --raised: #2a2e27;
@@ -18,9 +17,7 @@ html {
 }
 body {
   margin: 0;
-  padding: clamp(10px, 3vw, 52px);
-  background:
-    radial-gradient(ellipse at 15% 0%, #e4efcd, transparent 62%), var(--frame);
+  background: var(--canvas);
   color: var(--ink);
   font:
     550 14px/1.5 "Manrope Variable",
@@ -53,12 +50,8 @@ small {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
   width: min(100%, 1720px);
-  min-height: calc(100dvh - 2 * clamp(10px, 3vw, 52px));
+  min-height: 100dvh;
   margin-inline: auto;
-  background:
-    radial-gradient(ellipse at 86% 2%, #1b2216, transparent 35%), var(--canvas);
-  border-radius: clamp(18px, 3vw, 46px);
-  box-shadow: 0 28px 70px #28351c50;
 }
 .sidebar {
   display: flex;

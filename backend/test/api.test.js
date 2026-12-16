@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { createApp } from "../src/app.js";
-import { migrate } from "../src/migrate.js";
+import { createApp } from "../src/app.ts";
+import { migrate } from "../src/helper/db/migrate.ts";
 
 const connectionString = process.env.TEST_DATABASE_URL;
 assert.ok(

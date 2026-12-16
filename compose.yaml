@@ -27,7 +27,7 @@ services:
 
   migrate:
     <<: *api
-    command: [node, backend/src/migrate.js]
+    command: [node, backend/src/helper/db/migrate.ts]
     depends_on:
       db:
         condition: service_healthy

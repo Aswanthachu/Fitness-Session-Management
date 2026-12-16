@@ -12,8 +12,10 @@ ENV NODE_ENV=production HOST=0.0.0.0
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=deps /app/backend/node_modules ./backend/node_modules
 COPY --chown=node:node backend/package.json ./backend/
+COPY --chown=node:node backend/index.ts ./backend/
+COPY --chown=node:node backend/routes ./backend/routes
 COPY --chown=node:node backend/src ./backend/src
 COPY --chown=node:node backend/migrations ./backend/migrations
 USER node
 EXPOSE 4000
-CMD ["node", "backend/src/server.js"]
+CMD ["node", "backend/index.ts"]

@@ -34,7 +34,8 @@ In a second terminal, run `pnpm --filter fitness-sessions-web dev`. The frontend
 ## Architecture
 
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend`: Node.js and Express. The HTTP layer validates IDs and JSON. The repository uses parameterized SQL through a PostgreSQL connection pool. Related writes run in one transaction.
+- `backend/index.ts` starts Express. `backend/routes/routes.ts` registers the routes. `backend/src/controller/` handles requests, `backend/src/request/` defines validation, and `backend/src/model/` defines model types. `backend/src/repo/` runs parameterized SQL through a PostgreSQL pool. Related writes run in one transaction.
+- The backend follows the Micro-ATS folder layout. It keeps explicit Express routes and PostgreSQL instead of adopting TSOA or Mongoose. Node.js 24 runs the TypeScript source. The backend build runs `tsc --noEmit`.
 - `backend/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Migration filenames are applied in order and recorded in `schema_migrations` under a transaction lock.
 - The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.
 - The initial dashboard shell is static. It makes one uncached list request. Search, status filters, and six-row pages work without network requests. Mutation responses update the local list without a refetch. This keeps the small admin workload simple. Use server-side search, pagination, and aggregate queries before growing to large schedules.

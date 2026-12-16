@@ -2,9 +2,9 @@ import { readdir, readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { Pool } from "pg";
 
-const directory = new URL("../migrations/", import.meta.url);
+const directory = new URL("../../../migrations/", import.meta.url);
 
-export async function migrate(pool) {
+export async function migrate(pool: Pool) {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -13,9 +13,11 @@ export async function migrate(pool) {
       "CREATE TABLE IF NOT EXISTS schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
     );
     const applied = new Set(
-      (await db.query("SELECT filename FROM schema_migrations")).rows.map(
-        ({ filename }) => filename,
-      ),
+      (
+        await db.query<{ filename: string }>(
+          "SELECT filename FROM schema_migrations",
+        )
+      ).rows.map(({ filename }) => filename),
     );
     for (const file of (await readdir(directory))
       .filter((name) => /^\d+_.+\.sql$/.test(name))

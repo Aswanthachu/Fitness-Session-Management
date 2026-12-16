@@ -23,3 +23,4 @@ export const sessionInput = z.strictObject({
   status,
 });
 export const statusInput = z.strictObject({ status });
+export type SessionInput = z.infer<typeof sessionInput>;

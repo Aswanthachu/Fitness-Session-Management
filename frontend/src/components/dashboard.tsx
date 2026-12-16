@@ -14,6 +14,7 @@ import {
   Plus,
   Search,
   Trash2,
+  UserRound,
   X,
 } from "lucide-react";
 import SessionInsights from "./session-insights";
@@ -442,64 +443,45 @@ export default function Dashboard() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <a href="#overview" className="brand">
-          <span className="brand-mark">
-            <Activity size={23} />
-          </span>
-          <span>
-            Formline<span className="brand-dot">.</span>
-            <small>TRAINING ADMIN</small>
-          </span>
-        </a>
-        <nav aria-label="Workspace">
-          <p>WORKSPACE</p>
-          <a className="nav-active" href="#overview">
-            <Activity size={17} /> Overview
+        <div className="sidebar-head">
+          <a
+            href="#overview"
+            className="brand-mark"
+            aria-label="Formline home"
+            title="Formline"
+          >
+            <Activity size={22} aria-hidden="true" />
           </a>
-          <a href="#sessions">
-            <CalendarDays size={17} /> Sessions
-          </a>
-        </nav>
+          <nav aria-label="Workspace">
+            <a href="#overview" aria-label="Overview" title="Overview">
+              <Activity size={19} aria-hidden="true" />
+            </a>
+            <a href="#sessions" aria-label="Sessions" title="Sessions">
+              <CalendarDays size={19} aria-hidden="true" />
+            </a>
+          </nav>
+        </div>
         <div className="sidebar-foot">
-          <span className="avatar admin-avatar">TA</span>
-          <div>
-            Training Admin<small>Operations workspace</small>
-          </div>
+          <span
+            className="avatar admin-avatar"
+            role="img"
+            aria-label="Training admin"
+            title="Training admin"
+          >
+            <UserRound size={17} aria-hidden="true" />
+          </span>
         </div>
       </aside>
       <main id="overview">
-        <div className="topline">
-          <span>
-            Workspace <ChevronRight size={13} /> <strong>Overview</strong>
-          </span>
-          {now > 0 && (
-            <time
-              dateTime={formatLocalInput(new Date(now).toISOString()).slice(
-                0,
-                10,
-              )}
-            >
-              <CalendarDays size={15} /> {dateFormat.format(now)}
-            </time>
-          )}
-        </div>
-        <header className="hero">
-          <div className="hero-content">
-            <p className="eyebrow">
-              <span /> TRAINING OPERATIONS
-            </p>
-            <h1>
-              Session overview<span>.</span>
-            </h1>
-            <p>Schedule training, manage bookings, and track each session.</p>
-            <button
-              className="primary hero-button"
-              onClick={() => show({ mode: "create" })}
-              disabled={busy || loading}
-            >
-              <Plus size={18} /> New session
-            </button>
-          </div>
+        <header className="dashboard-actions">
+          <h1 className="visually-hidden">Session overview</h1>
+          <button
+            className="primary"
+            onClick={() => show({ mode: "create" })}
+            disabled={busy}
+          >
+            <Plus size={18} /> New session
+          </button>
         </header>
         <div className="overview-grid">
           <section className="metrics" aria-label="Session totals">

@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 :root {
-  --canvas: #0b0d0b;
-  --panel: #20231f;
-  --raised: #2a2e27;
-  --border: #3d4339;
+  --canvas: #080908;
+  --panel: #161715;
+  --raised: #20221e;
+  --border: #32352f;
   --ink: #f7f9f2;
   --muted: #b8c2b1;
   --lime: #c7fc86;
@@ -48,7 +48,7 @@ small {
 }
 .shell {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(0, 1fr);
   width: min(100%, 1720px);
   min-height: 100dvh;
   margin-inline: auto;
@@ -57,145 +57,67 @@ small {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 32px;
   align-self: start;
   position: sticky;
-  top: 22px;
-  padding: 35px 9px;
+  top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  border-inline-end: 1px solid var(--border);
+  padding: 32px 10px 22px;
 }
-.brand {
+.sidebar-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+.brand-mark,
+.sidebar nav a {
   display: grid;
-  justify-items: center;
-  gap: 6px;
-  font-size: 23px;
-  font-weight: 900;
-  letter-spacing: -0.075em;
-}
-.brand > span:last-child {
-  text-align: center;
-}
-.brand small {
-  color: var(--muted);
-  font-size: 7px;
-  letter-spacing: 0.08em;
-}
-.brand-mark {
-  display: grid;
+  flex: none;
   place-items: center;
-  width: 54px;
-  height: 54px;
-  color: var(--canvas);
-  background: var(--lime);
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
 }
-.brand-dot {
-  color: var(--lime);
+.brand-mark {
+  color: var(--canvas);
+  background: var(--lime);
 }
 .sidebar nav {
   display: grid;
   gap: 7px;
 }
-.sidebar nav p {
-  display: none;
-}
 .sidebar nav a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 9px;
   border: 1px solid var(--border);
-  border-radius: 999px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 800;
 }
-.sidebar nav .nav-active,
 .sidebar nav a:hover {
   background: var(--raised);
   color: var(--ink);
 }
 .sidebar-foot {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 9px;
-}
-.sidebar-foot small {
-  display: none;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 main {
   min-width: 0;
-  padding: 32px clamp(18px, 3vw, 48px) 44px 8px;
+  padding: 32px clamp(18px, 3vw, 48px) 44px clamp(18px, 2.5vw, 36px);
 }
-.topline,
-.topline > span,
-.topline time {
+.dashboard-actions {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  margin-bottom: 16px;
 }
-.topline {
-  justify-content: space-between;
-  color: var(--muted);
-  margin-bottom: 30px;
-  font-size: 12px;
-}
-.topline strong {
-  color: var(--ink);
-}
-.topline time {
-  white-space: nowrap;
-  min-height: 38px;
-  padding: 0 12px;
-  background: var(--panel);
-  border-radius: 999px;
-}
-.hero {
-  margin-bottom: 23px;
-}
-.hero-content {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  column-gap: 16px;
-}
-.hero-content > p {
-  grid-column: 1;
-  color: var(--muted);
-}
-.hero-content > .eyebrow,
 .section-kicker {
   color: var(--lime);
   font-size: 10px;
   font-weight: 850;
   letter-spacing: 0.15em;
-}
-.eyebrow span {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
-  border-radius: 50%;
-  background: var(--lime);
-}
-.hero h1 {
-  grid-column: 1;
-  font-size: clamp(32px, 5vw, 69px);
-  line-height: 1;
-  font-weight: 900;
-  letter-spacing: -0.075em;
-  margin: 6px 0 8px;
-}
-.hero h1 span {
-  color: var(--lime);
-}
-.hero-button {
-  grid-column: 2;
-  grid-row: 1 / span 3;
 }
 .primary,
 .secondary,
@@ -730,34 +652,29 @@ dialog::backdrop {
 }
 @media (max-width: 850px) {
   .shell {
-    display: block;
+    --mobile-gutter: clamp(12px, 3vw, 24px);
+    display: flex;
+    flex-direction: column;
   }
   .sidebar {
-    position: static;
+    display: contents;
+  }
+  .sidebar-head {
     flex-direction: row;
     justify-content: space-between;
-    gap: 9px;
-    padding: 14px 18px 0;
+    padding: 14px var(--mobile-gutter) 0;
   }
   .sidebar nav {
     display: flex;
   }
-  .brand {
-    display: flex;
-    gap: 7px;
-  }
-  .brand-mark {
-    width: 43px;
-    height: 43px;
-  }
   .sidebar-foot {
-    display: none;
+    order: 1;
+    margin-top: 0;
+    padding: 14px var(--mobile-gutter);
   }
   main {
-    padding: 15px 18px 24px;
-  }
-  .topline {
-    margin-bottom: 20px;
+    flex: 1;
+    padding: 14px var(--mobile-gutter) 24px;
   }
   .overview-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -815,21 +732,6 @@ dialog::backdrop {
   }
 }
 @media (max-width: 480px) {
-  .sidebar {
-    padding-inline: 9px;
-  }
-  .sidebar nav a {
-    padding-inline: 7px;
-  }
-  main {
-    padding-inline: 10px;
-  }
-  .hero-content {
-    display: block;
-  }
-  .hero-button {
-    margin-top: 12px;
-  }
   .metric {
     padding: 8px 6px;
     border-radius: 14px;
@@ -845,12 +747,11 @@ dialog::backdrop {
   }
   .section-head {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .controls {
-    flex-wrap: wrap;
-  }
-  .search {
-    flex: 1 1 130px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .search input {
     width: 100%;
@@ -861,8 +762,8 @@ dialog::backdrop {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sidebar nav svg {
-    display: none;
+  .table-panel td:last-child {
+    grid-column: 1 / -1;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -41,7 +41,14 @@ test("filters sessions, updates status, and updates the dashboard counts", async
     within(totals.getByText("Upcoming").closest("article")!).getByText("1"),
   ).toBeTruthy();
 
+  const timeline = within(
+    screen.getByRole("region", { name: "Upcoming timeline" }),
+  );
+  expect(
+    timeline.getByRole("button", { name: "Open Strength training details" }),
+  ).toBeTruthy();
   fireEvent.change(status, { target: { value: "Completed" } });
+  await timeline.findByText("No upcoming sessions.");
   await screen.findByText("Status updated.");
   expect(fetcher).toHaveBeenLastCalledWith(
     "/api/sessions/sample/status",

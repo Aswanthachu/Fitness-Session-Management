@@ -1,6 +1,6 @@
-# Tempo | Fitness Session Management
+# Formline | Fitness Session Management
 
-Tempo lets a training administrator create, view, edit, delete, and update the status of fitness sessions. The dashboard shows total, upcoming, and completed counts. Search matches session titles, client names, and trainer names. The schedule uses a table on desktop and compact cards on mobile.
+Formline lets a training administrator create, view, edit, delete, and update the status of fitness sessions. The dashboard shows total, upcoming, and completed counts, a status breakdown, and the next five scheduled sessions. Search matches session titles, client names, and trainer names. The schedule uses a table on desktop and compact cards on mobile.
 
 ## Run with Docker
 
@@ -78,6 +78,7 @@ The GitHub Actions workflow installs locked dependencies, tests against real Pos
 ## Demonstration
 
 - [Desktop dashboard](docs/dashboard-desktop.png)
+- [Tablet dashboard](docs/dashboard-tablet.png)
 - [Mobile dashboard](docs/dashboard-mobile.png)
 
 Frontend starter: [ixartz/Next-js-Boilerplate](https://github.com/ixartz/Next-js-Boilerplate) at `67daa8bf7abe0712c246a8425d30e5edc158a066`. The project adapts its App Router structure, Next.js base config, TypeScript config, Tailwind, and Vitest setup. It omits demo pages and hosted integrations. See [the starter license](docs/IXARTZ-LICENSE). The Express HTTP/repository split uses Micro-ATS as a reference; it does not depend on MongoDB or Micro-ATS.

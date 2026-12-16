@@ -3,7 +3,7 @@ import "@fontsource-variable/manrope/wght.css";
 import "../styles/global.css";
 
 export const metadata = {
-  title: "Tempo | Fitness session management",
+  title: "Formline | Fitness session management",
   description: "Plan, manage, and track your fitness training sessions.",
 };
 

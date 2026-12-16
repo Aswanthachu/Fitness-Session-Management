@@ -3,8 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
-  ArrowDownRight,
-  ArrowUpRight,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -18,6 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import SessionInsights from "./session-insights";
 
 const statuses = [
   "Scheduled",
@@ -114,8 +113,14 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    const opener = document.activeElement;
     element.showModal();
-    return () => element.close();
+    return () => {
+      element.close();
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
+    };
   }, []);
   const edit = mode === "edit";
   const fields = edit
@@ -328,11 +333,19 @@ export default function Dashboard() {
   const needle = query.trim().toLowerCase();
   const matched = [];
   let upcoming = 0;
-  let completed = 0;
+  const nextSessions: Session[] = [];
+  const statusCounts = {
+    Scheduled: 0,
+    "In Progress": 0,
+    Completed: 0,
+    Cancelled: 0,
+  };
   for (const row of rows) {
-    if (row.status === "Scheduled" && now && Date.parse(row.startsAt) >= now)
+    statusCounts[row.status]++;
+    if (row.status === "Scheduled" && now && Date.parse(row.startsAt) >= now) {
       upcoming++;
-    if (row.status === "Completed") completed++;
+      if (nextSessions.length < 5) nextSessions.push(row);
+    }
     if (
       (filter === "All statuses" || filter === row.status) &&
       (!needle ||
@@ -419,7 +432,7 @@ export default function Dashboard() {
     },
     {
       title: "Completed",
-      value: completed,
+      value: statusCounts.Completed,
       hint: "Training sessions finished",
       icon: Check,
       tone: "blue",
@@ -434,7 +447,7 @@ export default function Dashboard() {
             <Activity size={23} />
           </span>
           <span>
-            tempo<span className="brand-dot">.</span>
+            Formline<span className="brand-dot">.</span>
             <small>TRAINING ADMIN</small>
           </span>
         </a>
@@ -460,19 +473,17 @@ export default function Dashboard() {
             Workspace <ChevronRight size={13} /> <strong>Overview</strong>
           </span>
           {now > 0 && (
-            <time dateTime={new Date(now).toISOString().slice(0, 10)}>
+            <time
+              dateTime={formatLocalInput(new Date(now).toISOString()).slice(
+                0,
+                10,
+              )}
+            >
               <CalendarDays size={15} /> {dateFormat.format(now)}
             </time>
           )}
         </div>
         <header className="hero">
-          <div className="track" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <ArrowUpRight size={130} strokeWidth={0.7} />
-          </div>
           <div className="hero-content">
             <p className="eyebrow">
               <span /> TRAINING OPERATIONS
@@ -489,25 +500,34 @@ export default function Dashboard() {
               <Plus size={18} /> New session
             </button>
           </div>
-          <ArrowDownRight
-            aria-hidden="true"
-            className="hero-corner"
-            size={26}
-            strokeWidth={1.4}
-          />
         </header>
-        <section className="metrics" aria-label="Session totals">
-          {metrics.map(({ title, value, hint, icon: Icon, tone }) => (
-            <article className="metric" key={title}>
-              <div className={`metric-icon ${tone}`}>
-                <Icon size={19} />
-              </div>
-              <h2>{title}</h2>
-              <strong>{loading ? "-" : value}</strong>
-              <p>{hint}</p>
-            </article>
-          ))}
-        </section>
+        <div className="overview-grid">
+          <section className="metrics" aria-label="Session totals">
+            {metrics.map(({ title, value, hint, icon: Icon, tone }) => (
+              <article className="metric" key={title}>
+                <div className={`metric-icon ${tone}`}>
+                  <Icon size={19} />
+                </div>
+                <h2>{title}</h2>
+                <strong>{loading ? "-" : value}</strong>
+                <p>{hint}</p>
+              </article>
+            ))}
+          </section>
+          <SessionInsights
+            upcoming={nextSessions}
+            totals={statuses.map((label) => ({
+              label,
+              count: statusCounts[label],
+            }))}
+            loading={loading}
+            unavailable={Boolean(error) && !rows.length}
+            onView={(id) => {
+              const row = nextSessions.find((entry) => entry.id === id);
+              if (row) show({ mode: "view", row });
+            }}
+          />
+        </div>
         <section
           id="sessions"
           className="schedule"

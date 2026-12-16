@@ -10,3 +10,5 @@ coverage/
 .DS_Store
 
 /backend/src/generated/prisma/
+
+/backend/dist/

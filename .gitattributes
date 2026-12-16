@@ -1,0 +1,2 @@
+# TSOA emits trailing whitespace in its generated route template.
+backend/routes/routes.ts whitespace=-blank-at-eol

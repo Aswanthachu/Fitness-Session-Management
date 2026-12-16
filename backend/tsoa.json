@@ -1,0 +1,15 @@
+{
+  "entryFile": "index.ts",
+  "controllerPathGlobs": ["src/controller/*.ts"],
+  "spec": {
+    "outputDirectory": ".",
+    "specVersion": 3,
+    "name": "Formline Sessions API",
+    "noImplicitAdditionalProperties": "throw-on-extras"
+  },
+  "routes": {
+    "routesDir": "routes",
+    "middleware": "express",
+    "esm": true
+  }
+}

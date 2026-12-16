@@ -5,11 +5,20 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
-    "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "experimentalDecorators": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "skipLibCheck": true
   },
-  "include": ["index.ts", "routes/**/*.ts", "src/**/*.ts"]
+  "include": [
+    "index.ts",
+    "routes/**/*.ts",
+    "src/**/*.ts"
+  ]
 }

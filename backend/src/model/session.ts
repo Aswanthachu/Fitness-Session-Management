@@ -1,6 +1,19 @@
-import type { SessionInput } from "../request/sessionRequest.ts";
+export type SessionStatus =
+  | "Scheduled"
+  | "In Progress"
+  | "Completed"
+  | "Cancelled";
 
-export type Session = Omit<SessionInput, "startsAt"> & {
+export interface SessionWrite {
+  title: string;
+  clientName: string;
+  trainerName: string;
+  startsAt: string;
+  durationMinutes: number;
+  status: SessionStatus;
+}
+
+export interface Session extends Omit<SessionWrite, "startsAt"> {
   id: string;
   startsAt: Date;
-};
+}

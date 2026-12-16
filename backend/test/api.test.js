@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { createApp } from "../src/app.ts";
-import { createPrisma } from "../src/helper/db/prisma.ts";
+import { createApp } from "../dist/index.js";
+import { createPrisma } from "../dist/src/helper/db/prisma.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
@@ -101,6 +101,19 @@ test("baselines an existing schema without recreating its data", async () => {
     await legacyPool.end();
     await admin.query(`DROP SCHEMA IF EXISTS ${legacy} CASCADE`);
   }
+});
+
+test("serves Swagger UI and documents the generated session endpoints", async () => {
+  assert.equal((await request("/api-docs/")).status, 200);
+  const response = await request("/api-docs.json");
+  assert.equal(response.status, 200);
+  const document = await response.json();
+  assert.equal(document.openapi, "3.0.0");
+  assert.deepEqual(Object.keys(document.paths["/api/sessions"]).sort(), [
+    "get",
+    "post",
+  ]);
+  assert.ok(document.paths["/api/sessions/{id}/status"].patch);
 });
 
 test("health reports database readiness", async () => {

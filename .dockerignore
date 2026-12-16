@@ -9,3 +9,5 @@ docs
 *.log
 
 backend/src/generated/prisma
+
+backend/dist

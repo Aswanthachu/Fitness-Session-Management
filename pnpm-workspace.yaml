@@ -3,6 +3,7 @@ packages:
   - frontend
 
 allowBuilds:
+  '@scarf/scarf': false
   '@prisma/engines': true
   prisma: false
   esbuild: true

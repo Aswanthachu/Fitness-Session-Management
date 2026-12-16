@@ -7,24 +7,29 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node index.ts",
+    "start": "node dist/index.js",
     "migrate": "prisma migrate deploy",
-    "test": "pnpm generate && node --test",
-    "build": "pnpm generate && tsc --noEmit",
-    "generate": "prisma generate"
+    "test": "pnpm build && node --test",
+    "build": "pnpm generate && pnpm tsoa:generate && tsc",
+    "generate": "prisma generate",
+    "tsoa:generate": "tsoa spec-and-routes"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "express": "5.3.0",
-    "zod": "4.6.7"
+    "swagger-ui-express": "^5.0.1",
+    "zod": "4.6.7",
+    "@tsoa/runtime": "6.6.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "pg": "8.23.1",
     "prisma": "7.10.1",
     "typescript": "^5.9.3",
-    "pg": "8.23.1"
+    "tsoa": "^6.6.0",
+    "@types/swagger-ui-express": "^4.1.8"
   }
 }

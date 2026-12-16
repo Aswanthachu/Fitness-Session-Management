@@ -26,7 +26,7 @@ Requires Node.js 24+, pnpm 11.28.1, and PostgreSQL 18. Create a PostgreSQL datab
 ```sh
 pnpm install --frozen-lockfile
 pnpm migrate
-pnpm --filter fitness-sessions-api generate
+pnpm --filter fitness-sessions-api build
 PORT=4000 pnpm --filter fitness-sessions-api start
 ```
 
@@ -35,8 +35,8 @@ In a second terminal, run `pnpm --filter fitness-sessions-web dev`. The frontend
 ## Architecture
 
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend/index.ts` starts Express. `backend/routes/routes.ts` registers the routes. `backend/src/controller/` handles requests, `backend/src/request/` defines validation, and `backend/src/model/` defines model types. `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
-- The backend follows the Micro-ATS folder layout. It keeps explicit Express routes and PostgreSQL instead of adopting TSOA or Mongoose. Node.js 24 runs the TypeScript source. The backend build generates Prisma Client and runs `tsc --noEmit`.
+- `backend/index.ts` starts Express and registers routes from `backend/routes/routes.ts`. TSOA generates the routes and `backend/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
+- The backend follows the Micro-ATS entry point, TSOA controllers, generated routes, and Swagger layout. It uses Prisma and PostgreSQL instead of Mongoose and MongoDB. The backend build generates Prisma Client, generates routes and the OpenAPI spec, and compiles TypeScript. Run `pnpm --filter fitness-sessions-api tsoa:generate` after changing a controller. Do not edit the generated files by hand.
 - `backend/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
 - The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.
 - The initial dashboard shell is static. It makes one uncached list request. Search, status filters, and six-row pages work without network requests. Mutation responses update the local list without a refetch. This keeps the small admin workload simple. Use server-side search, pagination, and aggregate queries before growing to large schedules.
@@ -56,6 +56,8 @@ pnpm migrate
 For an existing Compose volume, run the same `migrate resolve` command through the `migrate` service before the first upgrade. Do not delete the volume. The old `schema_migrations` table can remain in place.
 
 ## REST API
+
+Swagger UI is at `/api-docs/` on the Express server. The generated OpenAPI document is at `/api-docs.json`. The default local Express address is `http://127.0.0.1:4000` when running outside Docker.
 
 | Method | Path | Success |
 | --- | --- | --- |

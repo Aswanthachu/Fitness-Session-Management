@@ -6,7 +6,7 @@ const name = z
   .min(1)
   .max(120)
   .refine((value) => !value.includes("\0"), "Remove null characters.");
-const status = z.enum(["Scheduled", "In Progress", "Completed", "Cancelled"]);
+export const sessionStatus = z.enum(["Scheduled", "In Progress", "Completed", "Cancelled"]);
 export const sessionId = z.uuid();
 export const sessionInput = z.strictObject({
   title: name,
@@ -20,7 +20,7 @@ export const sessionInput = z.strictObject({
       "Enter a valid date and time with a time zone.",
     ),
   durationMinutes: z.number().int().min(1).max(1440),
-  status,
+  status: sessionStatus,
 });
-export const statusInput = z.strictObject({ status });
+export const statusInput = z.strictObject({ status: sessionStatus });
 export type SessionInput = z.infer<typeof sessionInput>;

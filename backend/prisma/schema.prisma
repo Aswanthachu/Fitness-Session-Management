@@ -1,0 +1,43 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Client {
+  id       BigInt    @id @default(autoincrement())
+  name     String    @unique(map: "clients_name_key")
+  sessions Session[]
+
+  @@map("clients")
+}
+
+model Trainer {
+  id       BigInt    @id @default(autoincrement())
+  name     String    @unique(map: "trainers_name_key")
+  sessions Session[]
+
+  @@map("trainers")
+}
+
+model Session {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title           String
+  clientId        BigInt   @map("client_id")
+  trainerId       BigInt   @map("trainer_id")
+  startsAt        DateTime @map("starts_at") @db.Timestamptz(6)
+  durationMinutes Int      @map("duration_minutes")
+  status          String   @default("Scheduled")
+  client          Client   @relation(fields: [clientId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sessions_client_id_fkey")
+  trainer         Trainer  @relation(fields: [trainerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sessions_trainer_id_fkey")
+
+  @@index([startsAt, id], map: "sessions_start_idx")
+  @@index([clientId], map: "sessions_client_idx")
+  @@index([trainerId], map: "sessions_trainer_idx")
+  @@map("sessions")
+}

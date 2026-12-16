@@ -8,3 +8,5 @@ next-env.d.ts
 coverage/
 *.log
 .DS_Store
+
+/backend/src/generated/prisma/

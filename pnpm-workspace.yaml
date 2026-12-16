@@ -3,6 +3,8 @@ packages:
   - frontend
 
 allowBuilds:
+  '@prisma/engines': true
+  prisma: false
   esbuild: true
   sharp: false
 

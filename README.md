@@ -26,6 +26,7 @@ Requires Node.js 24+, pnpm 11.28.1, and PostgreSQL 18. Create a PostgreSQL datab
 ```sh
 pnpm install --frozen-lockfile
 pnpm migrate
+pnpm --filter fitness-sessions-api generate
 PORT=4000 pnpm --filter fitness-sessions-api start
 ```
 
@@ -34,12 +35,25 @@ In a second terminal, run `pnpm --filter fitness-sessions-web dev`. The frontend
 ## Architecture
 
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend/index.ts` starts Express. `backend/routes/routes.ts` registers the routes. `backend/src/controller/` handles requests, `backend/src/request/` defines validation, and `backend/src/model/` defines model types. `backend/src/repo/` runs parameterized SQL through a PostgreSQL pool. Related writes run in one transaction.
-- The backend follows the Micro-ATS folder layout. It keeps explicit Express routes and PostgreSQL instead of adopting TSOA or Mongoose. Node.js 24 runs the TypeScript source. The backend build runs `tsc --noEmit`.
-- `backend/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Migration filenames are applied in order and recorded in `schema_migrations` under a transaction lock.
+- `backend/index.ts` starts Express. `backend/routes/routes.ts` registers the routes. `backend/src/controller/` handles requests, `backend/src/request/` defines validation, and `backend/src/model/` defines model types. `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
+- The backend follows the Micro-ATS folder layout. It keeps explicit Express routes and PostgreSQL instead of adopting TSOA or Mongoose. Node.js 24 runs the TypeScript source. The backend build generates Prisma Client and runs `tsc --noEmit`.
+- `backend/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
 - The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.
 - The initial dashboard shell is static. It makes one uncached list request. Search, status filters, and six-row pages work without network requests. Mutation responses update the local list without a refetch. This keeps the small admin workload simple. Use server-side search, pagination, and aggregate queries before growing to large schedules.
 - The API accepts timezone-qualified ISO 8601 timestamps and returns UTC. The dashboard displays time in the browser's time zone. **Upcoming** counts Scheduled sessions that start now or later. **Completed** counts every Completed session. **Total** includes all statuses.
+
+### Database scaling and migration adoption
+
+- Run one Prisma Client per API process. `DB_POOL_MAX` defaults to 10 per replica. Budget the sum across replicas below PostgreSQL's connection limit. Reserve connections for migrations and operations. Keep transactions short. Point the migration job at a direct database connection if the API uses an external connection pooler.
+- The `(starts_at, id)` index supports stable schedule ordering. Foreign key indexes support joins and relationship checks. The existing dashboard still loads the whole schedule. Add server-side cursor pagination and indexed filtering before using it for large datasets.
+- A new database needs only `pnpm migrate`. For a database already initialized with the old SQL runner, take a backup and confirm that it has exactly the tables, indexes, and constraints in `backend/prisma/migrations/20261216000100_initial_sessions/migration.sql`. Do not baseline an empty or partially migrated database. With `DATABASE_URL` set to that verified database, record the initial migration once, then deploy:
+
+```sh
+pnpm --filter fitness-sessions-api exec prisma migrate resolve --applied 20261216000100_initial_sessions
+pnpm migrate
+```
+
+For an existing Compose volume, run the same `migrate resolve` command through the `migrate` service before the first upgrade. Do not delete the volume. The old `schema_migrations` table can remain in place.
 
 ## REST API
 
@@ -72,9 +86,9 @@ The GitHub Actions workflow installs locked dependencies, tests against real Pos
 
 1. For a shared deployment, put the web service behind a TLS reverse proxy with administrator authentication. The application does not include login. Restrict access to the entire origin, including `/api/sessions`. Keep the API and database ports private.
 2. Use a fresh PostgreSQL volume initialized with `POSTGRES_HOST_AUTH_METHOD=scram-sha-256` and a strong `POSTGRES_PASSWORD` injected by your deployment system. For the supplied Compose connection URL, use a URL-safe password such as one generated by `openssl rand -hex 32`. Do not reuse a volume initialized in trust mode and expect environment variables to change its authentication rules.
-3. Set `API_IMAGE` and `WEB_IMAGE` to immutable release tags. Take a PostgreSQL backup before upgrading an existing stack, and retain the previous image tags. Example backup command: `docker compose exec -T db pg_dump -U tempo -Fc tempo > tempo-before.dump`. Store the dump outside the project with restricted access.
-4. Build and publish the tagged images with `docker compose build` and `docker compose push api web` from the release workstation. On the server, pull them and run `docker compose up -d --no-build --wait`. Verify the API health check and exercise a create, status update, and delete with test data.
-5. If the schema remains compatible, set `API_IMAGE` and `WEB_IMAGE` back to the previous release, pull, then run `docker compose up -d --no-build --wait`. Do not remove the database volume. If the migration is not backward-compatible, stop writes, restore the pre-release dump to a fresh database, validate it, and switch the previous release to that database. Restore discards writes made after the backup. Prefer a forward fix if those writes must be kept.
+3. Set `API_IMAGE`, `MIGRATION_IMAGE`, and `WEB_IMAGE` to immutable release tags. Take a PostgreSQL backup before upgrading an existing stack, and retain the previous image tags. Example backup command: `docker compose exec -T db pg_dump -U tempo -Fc tempo > tempo-before.dump`. Store the dump outside the project with restricted access.
+4. Build and publish the tagged images with `docker compose build` and `docker compose push api migrate web` from the release workstation. On the server, pull them and run `docker compose up -d --no-build --wait`. Verify the API health check and exercise a create, status update, and delete with test data.
+5. If the schema remains compatible, set `API_IMAGE` and `WEB_IMAGE` back to the previous release and keep the migrator on the current schema release, pull, then run `docker compose up -d --no-build --wait`. Do not remove the database volume. If the migration is not backward-compatible, stop writes, restore the pre-release dump to a fresh database, validate it, and switch the previous release to that database. Restore discards writes made after the backup. Prefer a forward fix if those writes must be kept.
 
 ## Demonstration
 

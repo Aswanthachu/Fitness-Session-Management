@@ -3,7 +3,17 @@ import { after, before, test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { createApp } from "../src/app.ts";
-import { migrate } from "../src/helper/db/migrate.ts";
+import { createPrisma } from "../src/helper/db/prisma.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { readFile } from "node:fs/promises";
+
+const run = promisify(execFile);
+const migration = "20261216000100_initial_sessions";
+const runMigration = (url, ...args) =>
+  run("pnpm", ["exec", "prisma", "migrate", ...args], {
+    env: { ...process.env, DATABASE_URL: url.href },
+  });
 
 const connectionString = process.env.TEST_DATABASE_URL;
 assert.ok(
@@ -16,21 +26,26 @@ const pool = new Pool({
   connectionString,
   options: `-c search_path=${schema}`,
 });
+const schemaUrl = new URL(connectionString);
+schemaUrl.searchParams.set("schema", schema);
+const prisma = createPrisma(schemaUrl.href);
 let server;
 let base;
 
 before(async () => {
   await admin.query(`CREATE SCHEMA ${schema}`);
-  await migrate(pool);
-  await migrate(pool);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await runMigration(schemaUrl, "deploy");
+  }
   await new Promise((resolve) => {
-    server = createApp(pool).listen(0, "127.0.0.1", resolve);
+    server = createApp(prisma).listen(0, "127.0.0.1", resolve);
   });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
+  await prisma.$disconnect();
   await pool.end();
   try {
     await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
@@ -57,6 +72,36 @@ const session = {
   durationMinutes: 45,
   status: "Scheduled",
 };
+
+test("baselines an existing schema without recreating its data", async () => {
+  const legacy = `${schema}_legacy`;
+  const url = new URL(connectionString);
+  url.searchParams.set("schema", legacy);
+  const legacyPool = new Pool({
+    connectionString,
+    options: `-c search_path=${legacy}`,
+  });
+  try {
+    await admin.query(`CREATE SCHEMA ${legacy}`);
+    const originalSql = new URL(
+      `../prisma/migrations/${migration}/migration.sql`,
+      import.meta.url,
+    );
+    await legacyPool.query(await readFile(originalSql, "utf8"));
+    await legacyPool.query("INSERT INTO clients (name) VALUES ($1)", [
+      "Existing client",
+    ]);
+    await runMigration(url, "resolve", "--applied", migration);
+    await runMigration(url, "deploy");
+    assert.deepEqual(
+      (await legacyPool.query("SELECT name FROM clients")).rows,
+      [{ name: "Existing client" }],
+    );
+  } finally {
+    await legacyPool.end();
+    await admin.query(`DROP SCHEMA IF EXISTS ${legacy} CASCADE`);
+  }
+});
 
 test("health reports database readiness", async () => {
   const response = await request("/health");

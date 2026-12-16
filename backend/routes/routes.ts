@@ -1,13 +1,13 @@
 import { Router, type Express } from "express";
-import type { Pool } from "pg";
+import type { PrismaClient } from "../src/generated/prisma/client.ts";
 import { createSessionController } from "../src/controller/sessionController.ts";
 import { createRepository } from "../src/repo/sessionRepo.ts";
 import { failure } from "../src/helper/httpErrors.ts";
 
-export function registerRoutes(app: Express, pool: Pool) {
+export function registerRoutes(app: Express, prisma: PrismaClient) {
   app.get("/health", async (_req, res) => {
     try {
-      await pool.query("SELECT 1");
+      await prisma.$queryRaw`SELECT 1`;
       res.json({ status: "ok" });
     } catch {
       failure(
@@ -19,7 +19,7 @@ export function registerRoutes(app: Express, pool: Pool) {
     }
   });
 
-  const sessions = createSessionController(createRepository(pool));
+  const sessions = createSessionController(createRepository(prisma));
   const router = Router();
   router.get("/", sessions.list);
   router.get("/:id", sessions.get);

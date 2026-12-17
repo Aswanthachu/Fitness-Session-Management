@@ -65,6 +65,8 @@ Admins can create, edit, delete, and change session status. Viewers can list and
 
 ## Architecture
 
+See [Backend architecture](docs/backend-architecture.md) for module boundaries, request flow, and scaling limits.
+
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
 - `backend/src/index.ts` starts and stops the server. `backend/src/app.ts` assembles Express and wires the feature modules. TSOA generates routes and the OpenAPI spec under `backend/src/generated/`.
 - `backend/src/modules/auth/` owns sign-in, session cookies, and role checks. Its service handles password checks and database-backed sessions without depending on Express.

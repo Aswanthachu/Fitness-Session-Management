@@ -1,6 +1,46 @@
 import { pathToFileURL } from "node:url";
-import { createApp } from "./app.ts";
-import { createPrisma } from "./infrastructure/database/prisma.ts";
+import express from "express";
+import { registerAuthorization } from "./routes/authRoutes.ts";
+import { RegisterRoutes } from "./generated/routes/routes.js";
+import { bindSessionRepository } from "./controller/sessionController.ts";
+import type { PrismaClient } from "./generated/prisma/client.ts";
+import { createPrisma } from "./helper/db/prisma.ts";
+import { failure, handleError } from "./helper/httpErrors.ts";
+import { setupSwagger } from "./helper/utils/swaggerSetup.ts";
+import { createRepository } from "./repo/sessionRepo.ts";
+
+export function createApp(
+  prisma: PrismaClient,
+  secureCookies = process.env.AUTH_SECURE_COOKIE !== "false",
+) {
+  const app = express();
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
+  app.use(express.json({ limit: "16kb" }));
+  setupSwagger(app);
+  app.get("/health", async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: "ok" });
+    } catch {
+      failure(
+        res,
+        503,
+        "DATABASE_UNAVAILABLE",
+        "The database is unavailable. Try again shortly.",
+      );
+    }
+  });
+  bindSessionRepository(app, createRepository(prisma));
+  registerAuthorization(app, prisma, secureCookies);
+  RegisterRoutes(app);
+  app.use((_req, res) => failure(res, 404, "NOT_FOUND", "Route not found."));
+  app.use(handleError);
+  return app;
+}
 
 if (
   process.argv[1] &&

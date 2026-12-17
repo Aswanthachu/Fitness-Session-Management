@@ -19,10 +19,10 @@ import {
   SuccessResponse,
   Tags,
 } from "@tsoa/runtime";
-import type { Session, SessionStatus, SessionWrite } from "./session.ts";
-import type { createRepository } from "./sessionRepo.ts";
-import { sessionId, sessionInput, statusInput } from "./sessionRequest.ts";
-import { validate } from "../../shared/http/validate.ts";
+import type { Session, SessionStatus, SessionWrite } from "../model/session.ts";
+import type { createRepository } from "../repo/sessionRepo.ts";
+import { sessionId, sessionInput, statusInput } from "../request/request.ts";
+import { validate } from "../helper/validation/validate.ts";
 
 const repositories = new WeakMap<
   Application,

@@ -65,13 +65,8 @@ Admins can create, edit, delete, and change session status. Viewers can list and
 
 ## Architecture
 
-See [Backend architecture](docs/backend-architecture.md) for module boundaries, request flow, and scaling limits.
-
 - `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend/src/index.ts` starts and stops the server. `backend/src/app.ts` assembles Express and wires the feature modules. TSOA generates routes and the OpenAPI spec under `backend/src/generated/`.
-- `backend/src/modules/auth/` owns sign-in, session cookies, and role checks. Its service handles password checks and database-backed sessions without depending on Express.
-- `backend/src/modules/sessions/` owns session endpoints, request schemas, types, and Prisma queries. Related writes run in one transaction.
-- `backend/src/infrastructure/` owns Prisma client setup and Swagger. `backend/src/shared/http/` contains request validation and error handling used by both modules.
+- `backend/src/index.ts` starts Express and registers routes from `backend/src/generated/routes/routes.ts`. TSOA generates the routes and `backend/src/generated/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
 - The backend follows the Micro-ATS entry point, TSOA controllers, generated routes, and Swagger layout. It uses Prisma and PostgreSQL instead of Mongoose and MongoDB. The backend build generates Prisma Client, generates routes and the OpenAPI spec, and compiles TypeScript. Run `pnpm --filter fitness-sessions-api tsoa:generate` after changing a controller. Do not edit the generated files by hand.
 - `backend/src/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
 - The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.

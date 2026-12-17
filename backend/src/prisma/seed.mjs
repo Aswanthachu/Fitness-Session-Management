@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { createPrisma } from "../../dist/infrastructure/database/prisma.js";
-import { hashPassword } from "../../dist/modules/auth/password.js";
+import { createPrisma } from "../../dist/helper/db/prisma.js";
+import { hashPassword } from "../../dist/helper/auth/password.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl)

@@ -1,7 +1,7 @@
 {
   "entryFile": "src/index.ts",
   "controllerPathGlobs": [
-    "src/modules/**/*Controller.ts"
+    "src/controller/*.ts"
   ],
   "spec": {
     "outputDirectory": "src/generated",

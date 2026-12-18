@@ -26,6 +26,8 @@ docker compose exec api node -e "fetch('http://127.0.0.1:4000/health').then(asyn
 docker compose down
 ```
 
+To add local demo sessions covering all statuses, date filters, pagination, and duration limits, run `docker compose exec -T api node backend/src/scripts/seed-demo-sessions.mjs`. Demo sessions are labeled `[Demo]`. Rerunning the command does not overwrite existing sessions.
+
 `down` keeps the named PostgreSQL volume. `down -v` deletes the database. Set `WEB_PORT` if port 3000 is in use.
 
 ## Run without Docker
@@ -43,7 +45,11 @@ In a second terminal, run `API_INTERNAL_URL=http://127.0.0.1:4000 pnpm --filter 
 
 ## Seed an admin account
 
-Apply migrations and build the backend first. From the monorepo root, with `DATABASE_URL` set, run:
+For Docker Compose, set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in your ignored `backend/.env`, then run `docker compose up -d --build --wait`. Compose injects `DATABASE_URL`, and the API seeds the admin after migrations and before listening. Unset both seed variables once the account exists if you no longer want startup seeding.
+
+For a local-only Docker demo, `SEED_ALLOW_INSECURE_LOCAL_PASSWORD=true` allows the specific pair `admin@example.com` / `admin` when `AUTH_SECURE_COOKIE=false`. Do not use this account or flag on a shared or public deployment. Removing the flag does not change the account's stored password.
+
+To seed manually, apply migrations and build the backend first. From the monorepo root, with `DATABASE_URL` set, run:
 
 ```sh
 printf 'Admin password (12 to 128 characters): '
@@ -58,7 +64,7 @@ Replace `you@example.com` with your sign-in email. The seed creates an admin acc
 
 ## Create a workspace account
 
-Formline has no default account. Apply migrations and build the backend, then run the following from the monorepo root with `DATABASE_URL` set. Replace the email address with your own. Use `viewer` instead of `admin` for read-only access.
+Formline has no default account unless you configure startup seeding. To create one manually, apply migrations and build the backend, then run the following from the monorepo root with `DATABASE_URL` set. Replace the email address with your own. Use `viewer` instead of `admin` for read-only access.
 
 ```sh
 printf 'Password (12 or more characters): '
@@ -78,7 +84,7 @@ Admins can create, edit, delete, and change session status. Viewers can list and
 - `backend/src/index.ts` starts Express and registers routes from `backend/src/generated/routes/routes.ts`. TSOA generates the routes and `backend/src/generated/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
 - The backend follows the Micro-ATS entry point, TSOA controllers, generated routes, and Swagger layout. It uses Prisma and PostgreSQL instead of Mongoose and MongoDB. The backend build generates Prisma Client, generates routes and the OpenAPI spec, and compiles TypeScript. Run `pnpm --filter fitness-sessions-api tsoa:generate` after changing a controller. Do not edit the generated files by hand.
 - `backend/src/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
-- The schema treats exact trimmed names as unique within each role. Updating a session's names changes its references without renaming people in other sessions. Deleting a session does not delete reusable client or trainer rows.
+- The schema treats exact trimmed names as unique within each role. Clients are reused by name. Trainers are managed separately at `/trainers`, and sessions are assigned by trainer ID. Renaming a trainer updates the displayed name in all linked sessions. Trainers with future sessions cannot be removed. Removing a trainer archives the directory entry and preserves past assignments. Adding the same name restores an archived trainer.
 - The initial dashboard shell is static. It makes one uncached list request. Search, status filters, and six-row pages work without network requests. Mutation responses update the local list without a refetch. This keeps the small admin workload simple. Use server-side search, pagination, and aggregate queries before growing to large schedules.
 - The API accepts timezone-qualified ISO 8601 timestamps and returns UTC. The dashboard displays time in the browser's time zone. **Upcoming** counts Scheduled sessions that start now or later. **Completed** counts every Completed session. **Total** includes all statuses.
 
@@ -104,16 +110,24 @@ Swagger UI is at `/api-docs/` on the Express server. The generated OpenAPI docum
 | GET | `/health` | `200` if the database responds, `503` otherwise |
 | GET | `/api/sessions` | `200`, sessions ordered by start time, then ID |
 | POST | `/api/sessions` | `201`, session with its UUID and a `Location` header |
-| GET | `/api/sessions/:id` | `200`, one session |
+| GET | `/api/sessions/:id` | `200`, one session with creation time and activity history |
 | PUT | `/api/sessions/:id` | `200`, replace all editable fields |
 | PATCH | `/api/sessions/:id/status` | `200`, update only `status` |
 | DELETE | `/api/sessions/:id` | `204`, no response body |
+| GET | `/api/trainers` | `200`, active trainers with IDs and future session counts |
+| POST | `/api/trainers` | `201`, trainer created from `{ "name": "Morgan Lane" }` |
+| PUT | `/api/trainers/:id` | `200`, trainer renamed |
+| DELETE | `/api/trainers/:id` | `204` if archived, `409` if assigned to future sessions |
+
+Session details show the current schedule and recorded changes to start time, status, duration, title, client, or trainer. Updates to sessions that existed before history tracking are recorded going forward; their earlier history is not backfilled.
+
+Session creation and editing expect `trainerId` as a UUID string from the trainer directory. Session responses include both `trainerId` and `trainerName`.
 
 ```json
 {
   "title": "Strength foundations",
   "clientName": "Taylor Reed",
-  "trainerName": "Morgan Lane",
+  "trainerId": "518af31c-62e8-4982-9ae6-9222c4f742e5",
   "startsAt": "2031-03-10T09:30:00+05:30",
   "durationMinutes": 45,
   "status": "Scheduled"
@@ -124,7 +138,29 @@ The duration must be an integer from 1 to 1440 minutes. The status must be `Sche
 
 ## CI, deployment, and rollback
 
-The GitHub Actions workflow installs locked dependencies, tests against real PostgreSQL, builds both workspaces, builds the Docker images, and smoke-tests the Compose stack. It does not deploy automatically. No cloud credentials or public repository are required to run locally.
+GitHub Actions installs locked dependencies, tests against disposable PostgreSQL, builds both workspaces and their Docker images, and smoke-tests Compose. Hosted releases are opt-in and only run after CI passes on the default branch. No cloud credentials are required to run locally.
+
+### Hosted deployment on Render
+
+`render.yaml` provisions two Docker web services and a managed PostgreSQL 18 database. Render builds the existing frontend and backend Dockerfiles separately; it does not run Docker Compose. GitHub Actions applies the database migrations and deploys the API and web service in order. Local Compose is unchanged.
+
+1. Push the deployment files to GitHub. In the Render Dashboard, select **New > Blueprint**, connect the repository, and use its default branch. Apply `render.yaml`. It creates `formline-api`, `formline-web`, and `formline-db` in the same default region. Both web services have auto-deploy off so GitHub Actions controls releases. The Blueprint may trigger an initial deploy; the API health check can fail until the first migration run.
+2. In **formline-web > Environment**, set `API_INTERNAL_URL` to the public HTTPS URL of `formline-api`. The free web service uses the public API URL, not a private host name. On **formline-api**, the Blueprint sets `DATABASE_URL` from the managed database. Keep secure cookies enabled (the API defaults to enabled). For the first release only, add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to the API environment with a strong demo password. Use **Save only** on environment changes if offered; GitHub Actions will deploy both services. Remove the seed variables after you confirm sign-in.
+3. In GitHub, open **Settings > Environments** and create `render`. Add the settings in the table. Copy each service ID (`srv-...`) and public URL from its Render dashboard. Create a Render API key in your account settings and enter it as a GitHub secret, never in the repository.
+4. In Render Postgres, copy the **External Database URL** for GitHub Actions. Use TLS (`sslmode=require` if the URL has no SSL setting) and configure database **Access Control** so the runner can connect. Prefer a runner with known egress if you need an IP allowlist. The API continues to use Render's internal connection URL. Do not copy the database URL into the frontend or share it in logs.
+5. Set the repository variable `ENABLE_RENDER_DEPLOY` to `true`. Run **Actions > Fitness application CI > Run workflow** on the default branch, or push to that branch. The deploy job runs only after CI passes, applies Prisma migrations, deploys and health-checks the API, then deploys and smoke-tests the web service through its API proxy.
+
+| GitHub location | Required settings |
+| --- | --- |
+| Repository Actions variables | `ENABLE_RENDER_DEPLOY` |
+| `render` environment variables | `RENDER_API_SERVICE_ID`, `RENDER_WEB_SERVICE_ID`, `RENDER_API_URL`, `RENDER_WEB_URL` |
+| `render` environment secrets | `RENDER_API_KEY`, `RENDER_DATABASE_EXTERNAL_URL` |
+
+For a live demo, open the API `/health` and then open the web URL before trying to sign in. Free web services sleep after 15 minutes inactive and share a workspace quota. The Next.js proxy times out after eight seconds, which is shorter than a possible cold start. Free Render PostgreSQL expires after 30 days; export any data you want to keep before then. Confirm sign-in and create, update, and delete a sample session before sharing the URL.
+
+For a schema-compatible rollback, redeploy the same previous Git commit on both services from their Render deployment history. Do not reverse applied migrations automatically. If the old code is incompatible with the new schema, prefer a forward fix or pause writes and restore a verified backup to a fresh database. Restoring can discard writes made after the backup.
+
+### Other self-hosted Docker Compose deployments
 
 1. For a shared deployment, put the web service behind a TLS reverse proxy and set `AUTH_SECURE_COOKIE=true` in `backend/.env`. Keep the API and database ports private. Add rate limits at the proxy when you run more than one API replica.
 2. Use a fresh PostgreSQL volume initialized with `POSTGRES_HOST_AUTH_METHOD=scram-sha-256` and a strong `POSTGRES_PASSWORD` injected by your deployment system. For the supplied Compose connection URL, use a URL-safe password such as one generated by `openssl rand -hex 32`. Do not reuse a volume initialized in trust mode and expect environment variables to change its authentication rules.

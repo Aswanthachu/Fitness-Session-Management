@@ -1,7 +1,9 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import type { PrismaClient } from "../generated/prisma/client.ts";
-import type { Session } from "../model/session.ts";
-import { sessionStatus, type SessionInput } from "../request/request.ts";
+import { ApiError } from "../helper/httpErrors.ts";
+import type { Session, SessionChange, SessionDetails } from "../model/session.ts";
+import { sessionStatus, type SessionInput } from "../request/sessionRequest.ts";
+import { lockTrainer } from "./trainerRepo.ts";
 
 const selection = {
   id: true,
@@ -10,7 +12,7 @@ const selection = {
   durationMinutes: true,
   status: true,
   client: { select: { name: true } },
-  trainer: { select: { name: true } },
+  trainer: { select: { id: true, name: true } },
 } satisfies Prisma.SessionSelect;
 
 type SessionRow = Prisma.SessionGetPayload<{ select: typeof selection }>;
@@ -19,6 +21,7 @@ function toSession({ client, trainer, status, ...row }: SessionRow): Session {
     ...row,
     status: sessionStatus.parse(status),
     clientName: client.name,
+    trainerId: trainer.id,
     trainerName: trainer.name,
   };
 }
@@ -33,27 +36,30 @@ function isMissing(error: unknown) {
 export function createRepository(prisma: PrismaClient) {
   return {
     async save(
-      { clientName, trainerName, ...input }: SessionInput,
+      { clientName, trainerId, ...input }: SessionInput,
       id?: string,
     ) {
       try {
         return await prisma.$transaction(async (tx) => {
+          const trainer = await lockTrainer(tx, trainerId);
+          if (id) {
+            const current = await tx.session.findUnique({ where: { id }, select: { trainerId: true } });
+            if (!current) return undefined;
+            if (trainer?.archivedAt && current.trainerId !== trainerId.toLowerCase())
+              throw new ApiError(400, "INVALID_TRAINER", "Select an active trainer.");
+          }
+          if (!trainer || (trainer.archivedAt && (!id || Date.parse(input.startsAt) > Date.now())))
+            throw new ApiError(400, "INVALID_TRAINER", "Select an active trainer.");
           const client = await tx.client.upsert({
             where: { name: clientName },
             create: { name: clientName },
             update: { name: clientName },
             select: { id: true },
           });
-          const trainer = await tx.trainer.upsert({
-            where: { name: trainerName },
-            create: { name: trainerName },
-            update: { name: trainerName },
-            select: { id: true },
-          });
-          const data = { ...input, clientId: client.id, trainerId: trainer.id };
+          const data = { ...input, clientId: client.id, trainerId };
           const row = id
             ? await tx.session.update({
-                where: { id },
+                where: { id, ...(trainer.archivedAt ? { trainerId } : {}) },
                 data,
                 select: selection,
               })
@@ -62,6 +68,8 @@ export function createRepository(prisma: PrismaClient) {
         });
       } catch (error) {
         if (id && isMissing(error)) return undefined;
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003")
+          throw new ApiError(400, "INVALID_TRAINER", "Select an existing trainer.");
         throw error;
       }
     },
@@ -73,12 +81,24 @@ export function createRepository(prisma: PrismaClient) {
         })
       ).map(toSession);
     },
-    async get(id: string) {
+    async get(id: string): Promise<SessionDetails | undefined> {
       const row = await prisma.session.findUnique({
         where: { id },
-        select: selection,
+        select: {
+          ...selection,
+          createdAt: true,
+          events: { orderBy: [{ recordedAt: "desc" }, { id: "desc" }] },
+        },
       });
-      return row ? toSession(row) : undefined;
+      if (!row) return undefined;
+      const { createdAt, events, ...current } = row;
+      return {
+        ...toSession(current),
+        createdAt,
+        history: events.map(({ id, kind, recordedAt, changes }) => ({
+          id, kind, recordedAt, changes: changes as unknown as SessionChange[],
+        })),
+      };
     },
     async setStatus(id: string, status: SessionInput["status"]) {
       try {

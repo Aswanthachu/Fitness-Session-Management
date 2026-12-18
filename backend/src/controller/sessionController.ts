@@ -19,9 +19,9 @@ import {
   SuccessResponse,
   Tags,
 } from "@tsoa/runtime";
-import type { Session, SessionStatus, SessionWrite } from "../model/session.ts";
+import type { Session, SessionDetails, SessionStatus, SessionWrite } from "../model/session.ts";
 import type { createRepository } from "../repo/sessionRepo.ts";
-import { sessionId, sessionInput, statusInput } from "../request/request.ts";
+import { sessionId, sessionInput, statusInput } from "../request/sessionRequest.ts";
 import { validate } from "../helper/validation/validate.ts";
 
 const repositories = new WeakMap<
@@ -76,7 +76,7 @@ export class SessionController extends Controller {
   public async get(
     @Path() id: string,
     @Request() req: ExpressRequest,
-  ): Promise<{ data: Session } | ErrorResponse> {
+  ): Promise<{ data: SessionDetails } | ErrorResponse> {
     const data = await sessions(req).get(id);
     return data ? { data } : this.missing();
   }

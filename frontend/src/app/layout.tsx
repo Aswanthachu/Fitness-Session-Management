@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import "@fontsource-variable/manrope/wght.css";
+import "react-day-picker/style.css";
 import "../styles/global.css";
 
 export const metadata = {

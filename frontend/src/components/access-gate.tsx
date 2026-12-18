@@ -3,11 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Activity } from "lucide-react";
 import Dashboard from "./dashboard";
+import TrainerManagement from "./trainer-management";
+import { Skeleton } from "./ui/skeleton";
 
 type Account = { email: string; role: "admin" | "viewer" };
 const marker = { "X-Formline-Request": "1" };
 
-export default function AccessGate() {
+export default function AccessGate({ section = "dashboard" }: { section?: "dashboard" | "trainers" }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -78,6 +80,8 @@ export default function AccessGate() {
     setAccount(null);
   }
 
+  if (account && section === "trainers")
+    return <TrainerManagement canWrite={account.role === "admin"} onSignOut={signOut} />;
   if (account)
     return (
       <Dashboard canWrite={account.role === "admin"} onSignOut={signOut} />
@@ -97,7 +101,18 @@ export default function AccessGate() {
           </p>
         )}
         {checking ? (
-          <p role="status">Checking your session...</p>
+          <>
+            <p className="sr-only" role="status">Checking your session...</p>
+            <div className="access-form" aria-hidden="true">
+              {["email", "password"].map((field) => (
+                <div className="skeleton-stack" key={field}>
+                  <Skeleton width="68px" />
+                  <Skeleton width="100%" height="44px" />
+                </div>
+              ))}
+              <Skeleton width="100%" height="44px" className="skeleton-pill" />
+            </div>
+          </>
         ) : (
           <form onSubmit={signIn} className="access-form">
             <label>

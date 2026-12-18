@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { trainerId } from "./trainerRequest.ts";
 
 const name = z
   .string()
@@ -11,7 +12,7 @@ export const sessionId = z.uuid();
 export const sessionInput = z.strictObject({
   title: name,
   clientName: name,
-  trainerName: name,
+  trainerId,
   startsAt: z.iso
     .datetime({ offset: true })
     .refine(

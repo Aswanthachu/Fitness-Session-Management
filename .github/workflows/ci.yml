@@ -47,3 +47,46 @@ jobs:
       - name: Remove ephemeral containers and data
         if: always()
         run: docker compose down -v
+
+  deploy-render:
+    needs: validate
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event_name != 'pull_request' && vars.ENABLE_RENDER_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: render
+    concurrency:
+      group: formline-render
+      cancel-in-progress: false
+    env:
+      RENDER_API_SERVICE_ID: ${{ vars.RENDER_API_SERVICE_ID }}
+      RENDER_WEB_SERVICE_ID: ${{ vars.RENDER_WEB_SERVICE_ID }}
+      RENDER_API_URL: ${{ vars.RENDER_API_URL }}
+      RENDER_WEB_URL: ${{ vars.RENDER_WEB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --filter fitness-sessions-api --frozen-lockfile
+      - name: Apply Render PostgreSQL migrations
+        env:
+          DATABASE_URL: ${{ secrets.RENDER_DATABASE_EXTERNAL_URL }}
+        run: |
+          : "${DATABASE_URL:?Set RENDER_DATABASE_EXTERNAL_URL}"
+          : "${RENDER_API_SERVICE_ID:?Set RENDER_API_SERVICE_ID}"
+          : "${RENDER_WEB_SERVICE_ID:?Set RENDER_WEB_SERVICE_ID}"
+          [[ $RENDER_API_URL == https://* && $RENDER_WEB_URL == https://* ]] || {
+            echo 'Set both Render URLs to HTTPS service URLs.' >&2; exit 1;
+          }
+          head_sha=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+          if [[ $head_sha != "$GITHUB_SHA" ]]; then
+            echo 'Release the current default-branch commit.' >&2
+            exit 1
+          fi
+          pnpm migrate
+      - name: Deploy and smoke-test both Render services
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        run: bash .github/scripts/deploy-render.sh

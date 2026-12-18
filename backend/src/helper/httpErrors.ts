@@ -1,6 +1,12 @@
 import type { ErrorRequestHandler, Response } from "express";
 import { ValidationError } from "./validation/validate.ts";
 
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}
+
 export function failure(
   res: Response,
   status: number,
@@ -21,6 +27,10 @@ export const handleError: ErrorRequestHandler = (
 ) => {
   if (res.headersSent) {
     next(error);
+    return;
+  }
+  if (error instanceof ApiError) {
+    failure(res, error.status, error.code, error.message);
     return;
   }
   if (error instanceof ValidationError) {

@@ -1,3 +1,5 @@
+import { Skeleton } from "./ui/skeleton";
+
 const date = new Intl.DateTimeFormat(undefined, {
   month: "short",
   day: "numeric",
@@ -29,31 +31,38 @@ export default function SessionInsights({
   unavailable: boolean;
   onView: (id: string) => void;
 }) {
-  const state = loading
-    ? "Loading sessions..."
-    : unavailable
-      ? "Session data is unavailable."
-      : null;
+  const state = unavailable ? "Session data is unavailable." : null;
   const max = Math.max(1, ...totals.map(({ count }) => count));
   return (
     <>
       <section
         className="insight-panel breakdown"
         aria-labelledby="breakdown-heading"
+        aria-busy={loading}
       >
         <p className="section-kicker">ALL SESSIONS</p>
         <h2 id="breakdown-heading">Status breakdown</h2>
-        {state ? (
+        {loading ? (
+          <ul className="status-bars" aria-hidden="true">
+            {totals.map(({ label }) => (
+              <li key={label}>
+                <Skeleton width="72px" />
+                <Skeleton width="16px" />
+                <Skeleton className="status-track" height="6px" />
+              </li>
+            ))}
+          </ul>
+        ) : state ? (
           <p className="insight-empty">{state}</p>
         ) : (
           <ul className="status-bars">
-            {totals.map(({ label, count }, index) => (
+            {totals.map(({ label, count }) => (
               <li key={label}>
                 <span>{label}</span>
                 <strong>{count}</strong>
                 <span className="status-track" aria-hidden="true">
                   <i
-                    className={`chart-tone-${index}`}
+                    className={`status-${label.toLowerCase().replaceAll(" ", "-")}`}
                     style={{ width: `${(count / max) * 100}%` }}
                   />
                 </span>
@@ -65,14 +74,27 @@ export default function SessionInsights({
       <section
         className="insight-panel timeline"
         aria-labelledby="timeline-heading"
+        aria-busy={loading}
       >
         <p className="section-kicker">NEXT ON THE CALENDAR</p>
         <h2 id="timeline-heading">Upcoming timeline</h2>
-        {state || !upcoming.length ? (
+        {loading ? (
+          <ol aria-hidden="true">
+            {[0, 1, 2].map((index) => (
+              <li key={index}>
+                <span className="skeleton-stack">
+                  <Skeleton width="40px" />
+                  <Skeleton width="28px" height="8px" />
+                </span>
+                <Skeleton width="100%" height="44px" />
+              </li>
+            ))}
+          </ol>
+        ) : state || !upcoming.length ? (
           <p className="insight-empty">{state ?? "No upcoming sessions."}</p>
         ) : (
           <ol>
-            {upcoming.map((row, index) => (
+            {upcoming.map((row) => (
               <li key={row.id}>
                 <time dateTime={row.startsAt}>
                   {date.format(new Date(row.startsAt))}
@@ -80,7 +102,7 @@ export default function SessionInsights({
                 </time>
                 <button
                   type="button"
-                  className={`timeline-entry chart-tone-${index % 4}`}
+                  className="timeline-entry"
                   onClick={() => onView(row.id)}
                   aria-label={`Open ${row.title} details`}
                 >

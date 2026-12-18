@@ -1,8 +1,12 @@
 "use client";
 
+import Link from "next/link";
+import { trainerRequest, type Trainer } from "../lib/trainers";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  Activity,
+  ArrowDown,
+  ArrowDownUp,
+  ArrowUp,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -17,6 +21,13 @@ import {
   X,
 } from "lucide-react";
 import SessionInsights from "./session-insights";
+import { ScheduleDatePicker } from "./schedule-date-picker";
+import { ScheduleSkeleton } from "./schedule-skeleton";
+import { SessionDetails, type SessionDetail } from "./session-details";
+import { SessionDateTime } from "./session-date-time";
+import { WorkspaceSidebar } from "./workspace-sidebar";
+import { Skeleton } from "./ui/skeleton";
+import { Select } from "./ui/select";
 
 const statuses = [
   "Scheduled",
@@ -28,12 +39,40 @@ type Status = (typeof statuses)[number];
 type SessionInput = {
   title: string;
   clientName: string;
-  trainerName: string;
+  trainerId: string;
   startsAt: string;
   durationMinutes: number;
   status: Status;
 };
-type Session = SessionInput & { id: string };
+type Session = SessionInput & { id: string; trainerName: string };
+const sortColumns = [
+  { key: "title", label: "Session / Client", short: "Session" },
+  { key: "trainerName", label: "Trainer", short: "Trainer" },
+  { key: "startsAt", label: "Date and time", short: "Date" },
+  { key: "durationMinutes", label: "Duration", short: "Duration" },
+  { key: "status", label: "Status", short: "Status" },
+] as const;
+type SortKey = (typeof sortColumns)[number]["key"];
+type Direction = "ascending" | "descending";
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const sortOptions = sortColumns.flatMap(({ key, short }) =>
+  (["ascending", "descending"] as const).map((direction) => ({
+    key,
+    direction,
+    value: `${key}:${direction}`,
+    label: `${short}: ${key === "startsAt"
+      ? direction === "ascending" ? "earliest first" : "latest first"
+      : key === "durationMinutes"
+        ? direction === "ascending" ? "shortest first" : "longest first"
+        : direction === "ascending" ? "A to Z" : "Z to A"}`,
+  })),
+);
+function compareSessions(a: Session, b: Session, key: SortKey) {
+  if (key === "durationMinutes") return a.durationMinutes - b.durationMinutes;
+  if (key === "startsAt") return Date.parse(a.startsAt) - Date.parse(b.startsAt);
+  return collator.compare(a[key], b[key]) ||
+    (key === "title" ? collator.compare(a.clientName, b.clientName) : 0);
+}
 type Modal =
   | { mode: "create"; row?: undefined }
   | { mode: "edit" | "view" | "delete"; row: Session };
@@ -54,7 +93,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
 const defaults: SessionInput = {
   title: "",
   clientName: "",
-  trainerName: "",
+  trainerId: "",
   startsAt: "",
   durationMinutes: 45,
   status: "Scheduled",
@@ -106,6 +145,10 @@ async function api<T>(...args: Parameters<typeof request>): Promise<T> {
   return result.data;
 }
 
+function loadSessionDetails(id: string, signal: AbortSignal) {
+  return api<SessionDetail>(`/${id}`, "GET", undefined, signal);
+}
+
 function formatLocalInput(value: string) {
   const instant = new Date(value);
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60_000)
@@ -114,9 +157,23 @@ function formatLocalInput(value: string) {
 }
 
 function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [element, setDialogElement] = useState<HTMLDialogElement | null>(null);
+  const [draft, setDraft] = useState<SessionInput>();
+  const [missingDate, setMissingDate] = useState(false);
+  const [trainers, setTrainers] = useState<Trainer[]>();
+  const [trainerError, setTrainerError] = useState("");
+  const needsTrainer = mode === "create" || mode === "edit";
   useEffect(() => {
-    const element = dialog.current;
+    if (!needsTrainer) return;
+    const controller = new AbortController();
+    trainerRequest<Trainer[]>("GET", undefined, undefined, controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setTrainers(result); })
+      .catch(() => { if (!controller.signal.aborted) setTrainerError("Could not load trainers. Close this form and try again."); });
+    return () => controller.abort();
+  }, [needsTrainer]);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
     if (!element) return;
     const opener = document.activeElement;
     element.showModal();
@@ -126,45 +183,72 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
         opener.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [element]);
+  useEffect(() => {
+    if (draft || mode === "delete") cancelButton.current?.focus();
+  }, [element, draft, mode]);
+
+  function backToEdit() {
+    setDraft(undefined);
+    submitButton.current?.focus();
+  }
+
   const edit = mode === "edit";
   const fields = edit
     ? { ...row, startsAt: formatLocalInput(row.startsAt) }
     : defaults;
+  const trainerOptions = (trainers ?? []).map(({ id, name }) => ({ value: id, label: name }));
+  if (trainers && edit && !trainerOptions.some(({ value }) => value === row.trainerId)) {
+    trainerOptions.unshift({ value: row.trainerId, label: `${row.trainerName} (archived)` });
+  }
   const heading = {
     create: "New session",
-    edit: "Edit session",
+    edit: draft ? "Confirm changes" : "Edit session",
     view: "Session details",
     delete: "Delete session",
   }[mode];
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mode === "delete") return submit();
+    if (draft) return submit(draft);
     const form = new FormData(event.currentTarget);
     const value = (key: string) => String(form.get(key) ?? "");
-    const startsAt = value("startsAt");
+    const sessionDate = value("sessionDate");
+    const sessionTime = value("sessionTime");
+    if (!sessionDate) {
+      setMissingDate(true);
+      element?.querySelector<HTMLButtonElement>(".session-date-trigger")?.focus();
+      return;
+    }
+    if (!sessionTime) return;
+    const startsAt = `${sessionDate}T${sessionTime}`;
     const instant =
       edit && startsAt === fields.startsAt
         ? new Date(row.startsAt)
         : new Date(startsAt);
     const status = statuses.find((option) => option === value("status"));
-    if (!status) return;
-    submit({
+    const trainerId = value("trainerId");
+    if (!status || !trainerId) return;
+    const input = {
       title: value("title"),
       clientName: value("clientName"),
-      trainerName: value("trainerName"),
+      trainerId,
       startsAt: Number.isFinite(instant.getTime()) ? instant.toISOString() : "",
       durationMinutes: Number(value("durationMinutes")),
       status,
-    });
+    };
+    if (edit) setDraft(input);
+    else submit(input);
   }
   return (
     <dialog
-      ref={dialog}
+      ref={setDialogElement}
       aria-labelledby="dialog-title"
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) close();
+        if (busy) return;
+        if (draft) backToEdit();
+        else close();
       }}
     >
       <div className="dialog-head">
@@ -180,23 +264,7 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
         </button>
       </div>
       {mode === "view" ? (
-        <dl className="details">
-          <dt>Title</dt>
-          <dd>{row.title}</dd>
-          <dt>Client</dt>
-          <dd>{row.clientName}</dd>
-          <dt>Trainer</dt>
-          <dd>{row.trainerName}</dd>
-          <dt>Starts</dt>
-          <dd>
-            {dateFormat.format(new Date(row.startsAt))},{" "}
-            {timeFormat.format(new Date(row.startsAt))}
-          </dd>
-          <dt>Duration</dt>
-          <dd>{row.durationMinutes} min</dd>
-          <dt>Status</dt>
-          <dd>{row.status}</dd>
-        </dl>
+        <SessionDetails row={row} load={loadSessionDetails} />
       ) : (
         <form onSubmit={handleSubmit}>
           {mode === "delete" ? (
@@ -204,7 +272,7 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
               Delete <strong>{row.title}</strong>? This action cannot be undone.
             </p>
           ) : (
-            <div className="form-grid">
+            <div className="form-grid" hidden={Boolean(draft)}>
               <label className="wide">
                 Session title
                 <input
@@ -224,24 +292,27 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
                   maxLength={120}
                 />
               </label>
-              <label>
-                Trainer name
-                <input
-                  name="trainerName"
-                  defaultValue={fields.trainerName}
+              <div className="form-field">
+                <span>Trainer</span>
+                <Select
+                  label="Trainer"
+                  name="trainerId"
+                  defaultValue={fields.trainerId}
+                  options={trainerOptions}
+                  placeholder={trainers ? "Select a trainer" : "Loading trainers..."}
+                  disabled={!trainerOptions.length}
                   required
-                  maxLength={120}
+                  container={element}
                 />
-              </label>
-              <label className="wide">
-                Date and time (local)
-                <input
-                  name="startsAt"
-                  type="datetime-local"
-                  defaultValue={fields.startsAt}
-                  required
-                />
-              </label>
+                {trainers?.length === 0 && <Link href="/trainers" className="timeline-link">Add a trainer first</Link>}
+                {trainerError && <p role="alert">{trainerError}</p>}
+              </div>
+              <SessionDateTime
+                initial={fields.startsAt}
+                container={element}
+                missingDate={missingDate}
+                onDateChange={() => setMissingDate(false)}
+              />
               <label>
                 Duration (min)
                 <input
@@ -253,15 +324,22 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
                   required
                 />
               </label>
-              <label>
-                Status
-                <select name="status" defaultValue={fields.status}>
-                  {statuses.map((value) => (
-                    <option key={value}>{value}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="form-field">
+                <span>Status</span>
+                <Select
+                  label="Status"
+                  name="status"
+                  defaultValue={fields.status}
+                  options={statuses}
+                  container={element}
+                />
+              </div>
             </div>
+          )}
+          {draft && (
+            <p className="muted">
+              Save the changes to <strong>{draft.title}</strong>?
+            </p>
           )}
           {error && (
             <p className="alert" role="alert">
@@ -272,22 +350,26 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
             <button
               type="button"
               className="secondary"
+              ref={cancelButton}
               disabled={busy}
-              onClick={close}
+              onClick={draft ? backToEdit : close}
             >
-              Cancel
+              {draft ? "Back to editing" : "Cancel"}
             </button>
             <button
+              ref={submitButton}
               className={mode === "delete" ? "danger" : "primary"}
-              disabled={busy}
+              disabled={busy || (needsTrainer && !trainerOptions.length)}
             >
               {busy
                 ? "Saving..."
                 : mode === "delete"
-                  ? "Delete session"
-                  : edit
-                    ? "Save changes"
-                    : "Create session"}
+                  ? "Confirm delete"
+                  : draft
+                    ? "Confirm save"
+                    : edit
+                      ? "Save changes"
+                      : "Create session"}
             </button>
           </div>
         </form>
@@ -309,7 +391,9 @@ export default function Dashboard({
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All statuses");
+  const [selectedDate, setSelectedDate] = useState<Date>();
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: "startsAt", direction: "ascending" });
   const [dialog, setDialog] = useState<Modal | null>(null);
   const [pending, setPending] = useState(false);
   const [changing, setChanging] = useState<string | null>(null);
@@ -342,7 +426,9 @@ export default function Dashboard({
   }, []);
 
   const needle = query.trim().toLowerCase();
-  const matched = [];
+  const dateKey =
+    selectedDate && formatLocalInput(selectedDate.toISOString()).slice(0, 10);
+  const matched: Session[] = [];
   let upcoming = 0;
   const nextSessions: Session[] = [];
   const statusCounts = {
@@ -359,6 +445,7 @@ export default function Dashboard({
     }
     if (
       (filter === "All statuses" || filter === row.status) &&
+      (!dateKey || formatLocalInput(row.startsAt).slice(0, 10) === dateKey) &&
       (!needle ||
         [row.title, row.clientName, row.trainerName].some((value) =>
           value.toLowerCase().includes(needle),
@@ -366,11 +453,21 @@ export default function Dashboard({
     )
       matched.push(row);
   }
+  const multiplier = sort.direction === "ascending" ? 1 : -1;
+  matched.sort((a, b) =>
+    multiplier * compareSessions(a, b, sort.key) ||
+    compareSessions(a, b, "startsAt") || a.id.localeCompare(b.id),
+  );
   const pages = Math.max(1, Math.ceil(matched.length / pageSize));
   const activePage = Math.min(page, pages);
   const start = (activePage - 1) * pageSize;
   const visible = matched.slice(start, start + pageSize);
   const busy = loading || pending || changing !== null;
+
+  function changeSort(key: SortKey, direction: Direction) {
+    setSort({ key, direction });
+    setPage(1);
+  }
 
   function show(modal: Modal) {
     if (modal.mode !== "view" && !canWrite) return;
@@ -433,93 +530,53 @@ export default function Dashboard({
       value: rows.length,
       hint: "All sessions in your schedule",
       icon: CalendarDays,
-      tone: "mint",
+      tone: "total",
     },
     {
       title: "Upcoming",
       value: upcoming,
       hint: "Scheduled from now onward",
       icon: Clock3,
-      tone: "sand",
+      tone: "upcoming",
     },
     {
       title: "Completed",
       value: statusCounts.Completed,
       hint: "Training sessions finished",
       icon: Check,
-      tone: "blue",
+      tone: "completed",
     },
   ];
 
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div className="sidebar-head">
-          <a href="#overview" className="brand">
-            <span className="brand-mark">
-              <Activity size={23} />
-            </span>
-            <span>
-              Formline<span className="brand-dot">.</span>
-              <small>TRAINING ADMIN</small>
-            </span>
-          </a>
-          <nav aria-label="Workspace">
-            <p>WORKSPACE</p>
-            <a className="nav-active" href="#overview">
-              <Activity size={17} /> Overview
-            </a>
-            <a href="#sessions">
-              <CalendarDays size={17} /> Sessions
-            </a>
-          </nav>
-        </div>
-        <div className="sidebar-foot">
-          <span className="avatar admin-avatar">TA</span>
-          <div>
-            {canWrite ? "Training Admin" : "Viewer"}
-            <small>Operations workspace</small>
-            {onSignOut && (
-              <button
-                type="button"
-                className="sign-out"
-                onClick={() => {
-                  setError("");
-                  void onSignOut().catch(() =>
-                    setError("Could not sign out. Try again."),
-                  );
-                }}
-              >
-                Sign out
-              </button>
-            )}
-          </div>
-        </div>
-      </aside>
+      <WorkspaceSidebar
+        section="overview"
+        canWrite={canWrite}
+        onSignOut={onSignOut && (() => {
+          setError("");
+          void onSignOut().catch(() => setError("Could not sign out. Try again."));
+        })}
+      />
       <main id="overview">
         <div className="topline">
           <span>
             Workspace <ChevronRight size={13} /> <strong>Overview</strong>
           </span>
-          {now > 0 && (
-            <time
-              dateTime={formatLocalInput(new Date(now).toISOString()).slice(
-                0,
-                10,
-              )}
-            >
-              <CalendarDays size={15} /> {dateFormat.format(now)}
-            </time>
-          )}
+          <ScheduleDatePicker
+            value={selectedDate}
+            onChange={(date) => {
+              setSelectedDate(date);
+              setPage(1);
+            }}
+          />
         </div>
         <header className="hero">
           <div className="hero-content">
             <p className="eyebrow">
               <span /> TRAINING OPERATIONS
             </p>
-            <h1>
-              Session overview<span>.</span>
-            </h1>
+            <h1 className="sr-only">Dashboard</h1>
             <p>Schedule training, manage bookings, and track each session.</p>
             <button
               className="primary hero-button"
@@ -531,15 +588,26 @@ export default function Dashboard({
             </button>
           </div>
         </header>
+        {loading && (
+          <p className="sr-only" role="status">Loading sessions...</p>
+        )}
         <div className="overview-grid">
-          <section className="metrics" aria-label="Session totals">
+          <section
+            className="metrics"
+            aria-label="Session totals"
+            aria-busy={loading}
+          >
             {metrics.map(({ title, value, hint, icon: Icon, tone }) => (
               <article className="metric" key={title}>
                 <div className={`metric-icon ${tone}`}>
                   <Icon size={19} />
                 </div>
                 <h2>{title}</h2>
-                <strong>{loading ? "-" : value}</strong>
+                {loading ? (
+                  <Skeleton className="metric-skeleton" width="2ch" />
+                ) : (
+                  <strong>{value}</strong>
+                )}
                 <p>{hint}</p>
               </article>
             ))}
@@ -581,18 +649,26 @@ export default function Dashboard({
                   }}
                 />
               </label>
-              <select
-                aria-label="Filter by status"
+              <Select
+                label="Filter by status"
                 value={filter}
-                onChange={(event) => {
-                  setFilter(event.target.value);
+                onValueChange={(status) => {
+                  setFilter(status);
                   setPage(1);
                 }}
-              >
-                {["All statuses", ...statuses].map((status) => (
-                  <option key={status}>{status}</option>
-                ))}
-              </select>
+                options={["All statuses", ...statuses]}
+              />
+              <div className="schedule-mobile-sort">
+                <Select
+                  label="Sort sessions"
+                  value={`${sort.key}:${sort.direction}`}
+                  options={sortOptions}
+                  onValueChange={(value) => {
+                    const option = sortOptions.find((entry) => entry.value === value);
+                    if (option) changeSort(option.key, option.direction);
+                  }}
+                />
+              </div>
             </div>
           </div>
           {error && (
@@ -613,18 +689,26 @@ export default function Dashboard({
           )}
           <div className="table-panel" aria-busy={loading}>
             {loading ? (
-              <p className="empty" role="status">
-                Loading sessions...
-              </p>
+              <ScheduleSkeleton />
             ) : visible.length ? (
               <table aria-label="Training sessions">
                 <thead>
                   <tr>
-                    <th scope="col">Session / Client</th>
-                    <th scope="col">Trainer</th>
-                    <th scope="col">Date and time</th>
-                    <th scope="col">Duration</th>
-                    <th scope="col">Status</th>
+                    {sortColumns.map(({ key, label }) => {
+                      const direction = sort.key === key ? sort.direction : undefined;
+                      const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
+                      return (
+                        <th key={key} scope="col" aria-sort={direction}>
+                          <button
+                            type="button"
+                            className="schedule-sort-button"
+                            onClick={() => changeSort(key, direction === "ascending" ? "descending" : "ascending")}
+                          >
+                            {label} <Icon size={13} aria-hidden="true" />
+                          </button>
+                        </th>
+                      );
+                    })}
                     <th scope="col" className="actions-head">
                       Actions
                     </th>
@@ -669,20 +753,17 @@ export default function Dashboard({
                         </span>
                       </td>
                       <td data-label="Status">
-                        <span className={`pill ${statusClass(row.status)}`}>
+                        <span className={`pill status-${statusClass(row.status)}`}>
                           <i />
-                          <select
-                            aria-label={`Status for ${row.title}`}
+                          <Select
+                            label={`Status for ${row.title}`}
                             value={row.status}
                             disabled={busy || !canWrite}
-                            onChange={(event) =>
-                              changeStatus(row, event.target.value)
+                            onValueChange={(status) =>
+                              void changeStatus(row, status)
                             }
-                          >
-                            {statuses.map((status) => (
-                              <option key={status}>{status}</option>
-                            ))}
-                          </select>
+                            options={statuses}
+                          />
                         </span>
                       </td>
                       <td data-label="Actions">
@@ -738,7 +819,7 @@ export default function Dashboard({
                   {error
                     ? "Try loading the schedule again."
                     : rows.length
-                      ? "Change the search or status filter."
+                      ? "Change the search, date, or status filter."
                       : "Select New session to schedule your first training session."}
                 </p>
               </div>

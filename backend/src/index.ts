@@ -1,13 +1,17 @@
 import { pathToFileURL } from "node:url";
 import express from "express";
-import { registerAuthorization } from "./routes/authRoutes.ts";
-import { RegisterRoutes } from "./generated/routes/routes.js";
-import { bindSessionRepository } from "./controller/sessionController.ts";
+import { createAuthController } from "./controller/authController.ts";
+import { createTrainerController } from "./controller/trainerController.ts";
+import { registerAuthRoutes } from "./routes/authRoutes.ts";
+import { registerSessionRoutes } from "./routes/sessionRoutes.ts";
+import { registerTrainerRoutes } from "./routes/trainerRoutes.ts";
+import { createTrainerRepository } from "./repo/trainerRepo.ts";
 import type { PrismaClient } from "./generated/prisma/client.ts";
 import { createPrisma } from "./helper/db/prisma.ts";
 import { failure, handleError } from "./helper/httpErrors.ts";
 import { setupSwagger } from "./helper/utils/swaggerSetup.ts";
 import { createRepository } from "./repo/sessionRepo.ts";
+import { seedAdmin } from "./prisma/seed-admin.ts";
 
 export function createApp(
   prisma: PrismaClient,
@@ -34,9 +38,10 @@ export function createApp(
       );
     }
   });
-  bindSessionRepository(app, createRepository(prisma));
-  registerAuthorization(app, prisma, secureCookies);
-  RegisterRoutes(app);
+  const auth = createAuthController(prisma, secureCookies);
+  registerAuthRoutes(app, auth);
+  registerSessionRoutes(app, auth.requireWorkspaceAccess("sessions"), createRepository(prisma));
+  registerTrainerRoutes(app, auth.requireWorkspaceAccess("trainers"), createTrainerController(createTrainerRepository(prisma)));
   app.use((_req, res) => failure(res, 404, "NOT_FOUND", "Route not found."));
   app.use(handleError);
   return app;
@@ -52,6 +57,17 @@ if (
     process.env.DATABASE_URL,
     Number(process.env.DB_POOL_MAX ?? 10),
   );
+  if (
+    process.env.SEED_ADMIN_EMAIL !== undefined ||
+    process.env.SEED_ADMIN_PASSWORD !== undefined
+  ) {
+    try {
+      await seedAdmin(prisma, process.env, true);
+    } catch (error) {
+      await prisma.$disconnect();
+      throw error;
+    }
+  }
   const port = Number(process.env.PORT || 4000);
   const host = process.env.HOST || "127.0.0.1";
   const server = createApp(prisma).listen(port, host, () =>

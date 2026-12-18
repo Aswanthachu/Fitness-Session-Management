@@ -33,6 +33,7 @@ const prisma = createPrisma(schemaUrl.href);
 let server;
 let base;
 let adminCookie;
+let secondTrainerId;
 const password = "local-test-password-only";
 
 before(async () => {
@@ -52,6 +53,8 @@ before(async () => {
     ],
   });
   adminCookie = await login("admin@example.test");
+  session.trainerId = await createTrainer("Morgan Lane");
+  secondTrainerId = await createTrainer("Alex Lee");
 });
 
 after(async () => {
@@ -97,10 +100,16 @@ async function login(email) {
   return cookie.split(";")[0];
 }
 
+async function createTrainer(name) {
+  const response = await request("/api/trainers", "POST", { name });
+  assert.equal(response.status, 201);
+  return (await response.json()).data.id;
+}
+
 const session = {
   title: "Strength training",
   clientName: "Taylor Reed",
-  trainerName: "Morgan Lane",
+  trainerId: "",
   startsAt: "2031-03-10T09:30:00+05:30",
   durationMinutes: 45,
   status: "Scheduled",
@@ -121,15 +130,35 @@ test("baselines an existing schema without recreating its data", async () => {
       import.meta.url,
     );
     await legacyPool.query(await readFile(originalSql, "utf8"));
-    await legacyPool.query("INSERT INTO clients (name) VALUES ($1)", [
-      "Existing client",
-    ]);
+    const existingSessionId = randomUUID();
+    await legacyPool.query("INSERT INTO clients (name) VALUES ($1)", ["Existing client"]);
+    await legacyPool.query("INSERT INTO trainers (name) VALUES ($1)", ["Existing trainer"]);
+    await legacyPool.query(
+      `INSERT INTO sessions (id, title, client_id, trainer_id, starts_at, duration_minutes)
+       SELECT $1, 'Existing session', c.id, t.id, now(), 40
+       FROM clients c CROSS JOIN trainers t`,
+      [existingSessionId],
+    );
     await runMigration(url, "resolve", "--applied", migration);
     await runMigration(url, "deploy");
     assert.deepEqual(
       (await legacyPool.query("SELECT name FROM clients")).rows,
       [{ name: "Existing client" }],
     );
+    const { rows: [assignment] } = await legacyPool.query(
+      `SELECT s.id, c.name AS client, t.name AS trainer,
+              pg_typeof(s.client_id)::text AS client_type,
+              pg_typeof(s.trainer_id)::text AS trainer_type
+       FROM sessions s JOIN clients c ON c.id = s.client_id
+       JOIN trainers t ON t.id = s.trainer_id`,
+    );
+    assert.deepEqual(assignment, {
+      id: existingSessionId,
+      client: "Existing client",
+      trainer: "Existing trainer",
+      client_type: "uuid",
+      trainer_type: "uuid",
+    });
   } finally {
     await legacyPool.end();
     await admin.query(`DROP SCHEMA IF EXISTS ${legacy} CASCADE`);
@@ -182,7 +211,8 @@ test("health reports database readiness", async () => {
 test("creates, lists, reads, edits, changes status, and deletes a session", async () => {
   const created = await request("/api/sessions", "POST", session);
   assert.equal(created.status, 201);
-  const { id, startsAt } = (await created.json()).data;
+  const { id, startsAt, trainerId } = (await created.json()).data;
+  assert.equal(trainerId, session.trainerId);
   assert.equal(startsAt, "2031-03-10T04:00:00.000Z");
   const path = `/api/sessions/${id}`;
   assert.equal(created.headers.get("location"), path);
@@ -195,7 +225,8 @@ test("creates, lists, reads, edits, changes status, and deletes a session", asyn
 
   const updated = await request(path, "PUT", {
     ...session,
-    trainerName: "Alex Lee",
+    trainerId: secondTrainerId,
+    startsAt: "2031-03-11T08:00:00Z",
     durationMinutes: 60,
   });
   assert.equal(updated.status, 200);
@@ -207,9 +238,62 @@ test("creates, lists, reads, edits, changes status, and deletes a session", asyn
     assert.equal(changed.status, 200);
     assert.equal((await changed.json()).data.status, status);
   }
+  const { data: details } = await (await request(path)).json();
+  assert.ok(details.createdAt);
+  assert.deepEqual(details.history.map(({ kind }) => kind), [
+    "StatusChanged", "StatusChanged", "StatusChanged", "Rescheduled", "Created",
+  ]);
+  const moved = details.history.find(({ kind }) => kind === "Rescheduled");
+  const timeChange = moved.changes.find(({ field }) => field === "startsAt");
+  assert.equal(new Date(timeChange.previous).toISOString(), "2031-03-10T04:00:00.000Z");
+  assert.equal(new Date(timeChange.next).toISOString(), "2031-03-11T08:00:00.000Z");
+  assert.deepEqual(moved.changes.find(({ field }) => field === "trainerName"), {
+    field: "trainerName", previous: "Morgan Lane", next: "Alex Lee",
+  });
+  assert.deepEqual(details.history[0].changes, [{ field: "status", previous: "Completed", next: "Cancelled" }]);
+  await request(`${path}/status`, "PATCH", { status: "Cancelled" });
+  assert.equal((await (await request(path)).json()).data.history.length, 5);
   assert.equal((await request(path, "DELETE")).status, 204);
   assert.equal((await request(path)).status, 404);
   assert.equal((await request(path, "DELETE")).status, 404);
+});
+
+test("manages trainers on a separate authenticated route and preserves assignments", async () => {
+  assert.equal((await request("/api/trainers", "GET", undefined, null)).status, 401);
+  const viewer = await login("viewer@example.test");
+  assert.equal((await request("/api/trainers", "GET", undefined, viewer)).status, 200);
+  assert.equal((await request("/api/trainers", "POST", { name: "Blocked" }, viewer)).status, 403);
+  assert.equal((await request("/api/trainers", "POST", { name: "No marker" }, adminCookie, false)).status, 403);
+  assert.equal((await request("/api/trainers", "POST", { name: "Morgan Lane" })).status, 409);
+  assert.equal((await request("/api/trainers/1", "DELETE")).status, 400);
+  assert.equal((await request("/api/sessions", "POST", { ...session, trainerId: "1" })).status, 400);
+  const trainerId = await createTrainer("Trainer fixture");
+  const path = `/api/trainers/${trainerId}`;
+  const futureSession = { ...session, trainerId, startsAt: new Date(Date.now() + 86_400_000).toISOString() };
+  const assigned = await request("/api/sessions", "POST", futureSession);
+  assert.equal(assigned.status, 201);
+  const { data } = await assigned.json();
+  assert.equal(data.trainerId, trainerId);
+  const rename = await request(path, "PUT", { name: "Renamed fixture" });
+  assert.equal(rename.status, 200);
+  assert.deepEqual((await rename.json()).data, { id: trainerId, name: "Renamed fixture", futureSessionCount: 1 });
+  assert.equal((await (await request(`/api/sessions/${data.id}`)).json()).data.trainerName, "Renamed fixture");
+  const blocked = await request(path, "DELETE");
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).error.code, "TRAINER_IN_USE");
+  const historical = { ...futureSession, startsAt: new Date(Date.now() - 86_400_000).toISOString() };
+  assert.equal((await request(`/api/sessions/${data.id}`, "PUT", historical)).status, 200);
+  const trainerList = async () => (await (await request("/api/trainers")).json()).data;
+  assert.equal((await trainerList()).find(({ id }) => id === trainerId).futureSessionCount, 0);
+  assert.equal((await request(path, "DELETE")).status, 204);
+  assert.ok(!(await trainerList()).some(({ id }) => id === trainerId));
+  assert.equal((await (await request(`/api/sessions/${data.id}`)).json()).data.trainerName, "Renamed fixture");
+  assert.equal((await request(`/api/sessions/${data.id}`, "PUT", historical)).status, 200);
+  assert.equal((await request(`/api/sessions/${data.id}`, "PUT", futureSession)).status, 400);
+  const missing = await request("/api/sessions", "POST", futureSession);
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error.code, "INVALID_TRAINER");
+  assert.equal(await createTrainer("Renamed fixture"), trainerId);
 });
 
 test("rejects invalid date, duration, status, names, unknown fields, IDs, and malformed JSON", async () => {

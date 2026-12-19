@@ -44,7 +44,7 @@ export function SessionDetails({ row }: { row: Session }) {
         <h3 id="session-history-title">Activity history</h3>
         <p>Dates and times are shown in your local time zone.</p>
         {loading ? (
-          <div className="skeleton-stack" role="status"><span className="sr-only">Loading history...</span><Skeleton width="55%" /><Skeleton width="78%" /></div>
+          <div className="skeleton-stack grid gap-1.25 min-w-0" role="status"><span className="sr-only">Loading history...</span><Skeleton width="55%" /><Skeleton width="78%" /></div>
         ) : error ? (
           <p role="alert">{error.message} <button type="button" className="secondary" onClick={() => void refetch()}>Retry</button></p>
         ) : detail?.history.length ? (
@@ -57,7 +57,7 @@ export function SessionDetails({ row }: { row: Session }) {
                   {event.changes.map(({ field, previous, next }) => (
                     <div key={field}>
                       <dt>{labels[field] ?? field}</dt>
-                      <dd>{previous !== null && <><span className="muted">{showValue(field, previous)}</span><span className="history-arrow"> to </span></>}{showValue(field, next)}</dd>
+                      <dd>{previous !== null && <><span className="muted">{showValue(field, previous)}</span><span className="text-ui-muted"> to </span></>}{showValue(field, next)}</dd>
                     </div>
                   ))}
                 </dl>

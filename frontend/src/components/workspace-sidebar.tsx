@@ -15,7 +15,7 @@ export function WorkspaceSidebar({ section, canWrite, onSignOut }: {
         <Link href={dashboard ? "#overview" : "/"} className="brand">
           <span className="brand-mark"><Activity size={23} /></span>
           <span>
-            Formline<span className="brand-dot">.</span>
+            Formline<span className="text-ui-accent">.</span>
             <small>TRAINING OPERATIONS</small>
           </span>
         </Link>
@@ -38,7 +38,7 @@ export function WorkspaceSidebar({ section, canWrite, onSignOut }: {
           {canWrite ? "Training Admin" : "Viewer"}
           <small>Operations workspace</small>
           {onSignOut && (
-            <button type="button" className="sign-out" onClick={onSignOut}>
+            <button type="button" className="text-ui-accent underline min-h-8" onClick={onSignOut}>
               Sign out
             </button>
           )}

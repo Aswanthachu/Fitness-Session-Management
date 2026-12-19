@@ -5,11 +5,27 @@ import { Pool } from "pg";
 import { createApp } from "../../dist/index.js";
 import { hashPassword } from "../../dist/helper/auth/password.js";
 import { createPrisma } from "../../dist/helper/db/prisma.js";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { readFile } from "node:fs/promises";
 
 const run = promisify(execFile);
+function runAccountScript(email, role, input, databaseUrl) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["src/scripts/create-account.mjs", email, role], {
+      env: { ...process.env, DATABASE_URL: databaseUrl },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(`${input}\n`);
+  });
+}
+
 const migration = "20261216000100_initial_sessions";
 const runMigration = (url, ...args) =>
   run("pnpm", ["exec", "prisma", "migrate", ...args, "--config", "src/prisma/prisma.config.ts"], {
@@ -165,7 +181,7 @@ test("baselines an existing schema without recreating its data", async () => {
   }
 });
 
-test("serves Swagger UI and documents the generated session endpoints", async () => {
+test("serves Swagger UI and documents sessions, trainers, auth, and health", async () => {
   assert.equal((await request("/api-docs/")).status, 200);
   const response = await request("/api-docs.json");
   assert.equal(response.status, 200);
@@ -175,7 +191,26 @@ test("serves Swagger UI and documents the generated session endpoints", async ()
     "get",
     "post",
   ]);
-  assert.ok(document.paths["/api/sessions/{id}/status"].patch);
+  const expected = {
+    "/api/sessions": ["get", "post"],
+    "/api/sessions/{id}": ["delete", "get", "put"],
+    "/api/sessions/{id}/status": ["patch"],
+    "/api/trainers": ["get", "post"],
+    "/api/trainers/{id}": ["delete", "put"],
+    "/api/auth/login": ["post"],
+    "/api/auth/me": ["get"],
+    "/api/auth/logout": ["post"],
+    "/health": ["get"],
+  };
+  assert.deepEqual(Object.keys(document.paths).sort(), Object.keys(expected).sort());
+  for (const [path, methods] of Object.entries(expected)) {
+    assert.deepEqual(Object.keys(document.paths[path]).sort(), methods);
+  }
+  assert.equal(document.components.securitySchemes.sessionCookie.name, "formline_session");
+  assert.equal(document.components.parameters.FormlineRequest.name, "X-Formline-Request");
+  assert.deepEqual(document.paths["/api/sessions/{id}/status"].patch.security, [{ sessionCookie: [] }]);
+  assert.ok(document.paths["/api/trainers/{id}"].delete.responses[409]);
+  assert.equal(document.paths["/health"].get.security, undefined);
 });
 
 test("seeds an admin without changing an existing password or promoting a viewer", async () => {
@@ -200,6 +235,22 @@ test("seeds an admin without changing an existing password or promoting a viewer
     where: { email: "viewer@example.test" },
   });
   assert.equal(viewer.role, "viewer");
+});
+
+test("sets Helmet headers on API and Swagger responses while allowing local HTTP", async () => {
+  const api = await request("/api/sessions", "GET", undefined, null);
+  assert.equal(api.status, 401);
+  assert.equal(api.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(api.headers.get("x-frame-options"), "SAMEORIGIN");
+  assert.equal(api.headers.get("x-powered-by"), null);
+  assert.equal(api.headers.get("strict-transport-security"), null);
+
+  const docs = await request("/api-docs/");
+  assert.equal(docs.status, 200);
+  const policy = docs.headers.get("content-security-policy");
+  assert.match(policy, /script-src 'self'/);
+  assert.doesNotMatch(policy, /upgrade-insecure-requests/);
+  assert.equal((await request("/api-docs/swagger-ui-init.js")).status, 200);
 });
 
 test("health reports database readiness", async () => {
@@ -419,4 +470,34 @@ test("requires sign-in, prevents viewer writes, and revokes a signed-out session
     (await request("/api/sessions", "GET", undefined, viewer)).status,
     401,
   );
+});
+
+test("creates a viewer through the account CLI and rejects short passwords", async () => {
+  const email = "cli-viewer@example.test";
+  const rejected = await runAccountScript(email, "viewer", "short", schemaUrl.href);
+  assert.notEqual(rejected.code, 0);
+  assert.match(rejected.stderr, /12 and 128/);
+  const result = await runAccountScript(email, "viewer", password, schemaUrl.href);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Created viewer account/);
+  const cookie = await login(email);
+  const me = await request("/api/auth/me", "GET", undefined, cookie);
+  assert.deepEqual((await me.json()).data, { email, role: "viewer" });
+});
+
+test("demo seed creates fixtures and their history without duplicating them", async () => {
+  const seed = () => run(process.execPath, ["src/scripts/seed-demo-sessions.mjs"], {
+    env: { ...process.env, DATABASE_URL: schemaUrl.href },
+  });
+  assert.match((await seed()).stdout, /Added 18 demo sessions/);
+  assert.match((await seed()).stdout, /Added 0 demo sessions/);
+  const fixtures = await prisma.session.findMany({
+    where: { title: { startsWith: "[Demo] " } },
+    select: { status: true, durationMinutes: true, events: { select: { kind: true } } },
+  });
+  assert.equal(fixtures.length, 18);
+  assert.equal(new Set(fixtures.map(({ status }) => status)).size, 4);
+  assert.ok(fixtures.some(({ durationMinutes }) => durationMinutes === 1));
+  assert.ok(fixtures.some(({ durationMinutes }) => durationMinutes === 1440));
+  assert.ok(fixtures.every(({ events }) => events.length === 1 && events[0].kind === "Created"));
 });

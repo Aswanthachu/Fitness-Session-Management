@@ -61,8 +61,8 @@ export default function AccessGate({ section = "dashboard" }: { section?: "dashb
       <Dashboard canWrite={account.role === "admin"} onSignOut={signOut.mutateAsync} />
     );
   return (
-    <main className="access-screen">
-      <section className="access-panel" aria-labelledby="access-title">
+    <main className="min-h-dvh grid place-items-center p-4.5 [background:radial-gradient(ellipse_at_50%_0%,_#173b4b,_transparent_65%),_var(--canvas)]">
+      <section className="access-panel w-[min(100%,_420px)] p-[clamp(23px,_6vw,_40px)] border border-ui-line rounded-panel bg-ui-panel" aria-labelledby="access-title">
         <span className="brand-mark" aria-hidden="true">
           <Activity size={23} />
         </span>
@@ -77,9 +77,9 @@ export default function AccessGate({ section = "dashboard" }: { section?: "dashb
         {checking ? (
           <>
             <p className="sr-only" role="status">Checking your session...</p>
-            <div className="access-form" aria-hidden="true">
+            <div className="access-form grid gap-3" aria-hidden="true">
               {["email", "password"].map((field) => (
-                <div className="skeleton-stack" key={field}>
+                <div className="skeleton-stack grid gap-1.25 min-w-0" key={field}>
                   <Skeleton width="68px" />
                   <Skeleton width="100%" height="44px" />
                 </div>
@@ -88,7 +88,7 @@ export default function AccessGate({ section = "dashboard" }: { section?: "dashb
             </div>
           </>
         ) : (
-          <form onSubmit={handleSubmit((values) => { setExpired(false); signIn.mutate(values); })} className="access-form">
+          <form onSubmit={handleSubmit((values) => { setExpired(false); signIn.mutate(values); })} className="access-form grid gap-3">
             <label>
               Email
               <input

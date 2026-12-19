@@ -307,6 +307,39 @@ test("shows shared workspace navigation on the Trainers page", async () => {
   await screen.findByText("No trainers yet.");
 });
 
+test("adds a trainer through the directory form and updates the cached list", async () => {
+  const trainer = { id: row.trainerId, name: "Morgan Lane", futureSessionCount: 0 };
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(Response.json({ data: trainer }, { status: 201 }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<TrainerManagement canWrite onSignOut={async () => {}} />);
+  await screen.findByText("No trainers yet.");
+  fireEvent.click(screen.getByRole("button", { name: "Add trainer" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Add trainer" }));
+  fireEvent.change(modal.getByLabelText("Trainer name"), { target: { value: "  Morgan Lane  " } });
+  fireEvent.click(modal.getByRole("button", { name: "Save trainer" }));
+  await screen.findByText("Trainer added.");
+  expect(screen.getByText(trainer.name)).toBeTruthy();
+  expect(fetcher).toHaveBeenLastCalledWith("/api/trainers", expect.objectContaining({
+    method: "POST", body: '{"name":"Morgan Lane"}',
+  }));
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test("warns about future assignments and does not submit a trainer removal", async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [{ id: row.trainerId, name: "Morgan Lane", futureSessionCount: 1 }] }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<TrainerManagement canWrite onSignOut={async () => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Morgan Lane" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Delete trainer" }));
+  expect(modal.getByText(/future sessions assigned/)).toBeTruthy();
+  const confirm = modal.getByRole<HTMLButtonElement>("button", { name: "Confirm delete" });
+  expect(confirm.disabled).toBe(true);
+  fireEvent.click(confirm);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 test("filters the schedule by a selected local date and can clear it", async () => {
   const today = new Date();
   today.setHours(12, 0, 0, 0);

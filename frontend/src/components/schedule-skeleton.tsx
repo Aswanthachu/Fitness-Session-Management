@@ -16,7 +16,7 @@ export function ScheduleSkeleton() {
               <td data-label={columns[0]}>
                 <div className="session-cell">
                   <Skeleton className="skeleton-round" width="31px" height="31px" />
-                  <span className="skeleton-stack skeleton-session-name">
+                  <span className="skeleton-stack grid gap-1.25 min-w-0 w-[clamp(70px,_12vw,_140px)]">
                     <Skeleton width="100%" />
                     <Skeleton width="62%" height="8px" />
                   </span>
@@ -24,7 +24,7 @@ export function ScheduleSkeleton() {
               </td>
               <td data-label={columns[1]}><Skeleton width="82px" /></td>
               <td data-label={columns[2]}>
-                <span className="skeleton-stack">
+                <span className="skeleton-stack grid gap-1.25 min-w-0">
                   <Skeleton width="74px" />
                   <Skeleton width="49px" height="8px" />
                 </span>

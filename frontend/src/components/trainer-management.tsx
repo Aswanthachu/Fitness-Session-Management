@@ -95,7 +95,7 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
           <span>Workspace <ChevronRight size={13} /> <strong>Trainers</strong></span>
         </div>
         <section aria-labelledby="trainer-heading">
-          <header className="trainer-heading">
+          <header className="trainer-heading flex flex-wrap items-end justify-between gap-3.5 [margin-block:22px_18px]">
             <div>
               <p className="section-kicker">TRAINING OPERATIONS</p>
               <h1 id="trainer-heading">Trainers</h1>
@@ -104,7 +104,7 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
             {canWrite && <button type="button" className="primary" disabled={!trainers} onClick={() => open({ mode: "create" })}><Plus size={17} /> Add trainer</button>}
           </header>
           {error && <p className="alert" role="alert">{error}{!trainers && <button type="button" className="secondary" onClick={() => { setSignOutError(""); void refetch(); }}>Retry</button>}</p>}
-          <div className="table-panel trainer-directory" aria-busy={loading}>
+          <div className="table-panel py-3 px-[clamp(12px,_3vw,_22px)]" aria-busy={loading}>
             <label className="search trainer-search">
               <Users size={16} aria-hidden="true" />
               <input aria-label="Search trainers" placeholder="Search trainers" value={query} onChange={(event) => update({ trainerQuery: event.target.value })} />
@@ -113,13 +113,13 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
               <>
                 <p role="status" className="sr-only">Loading trainers...</p>
                 <div className="trainer-list" aria-hidden="true">
-                  {[0, 1, 2].map((key) => <div className="trainer-row" key={key}><Skeleton width="40%" /><Skeleton width="80px" /></div>)}
+                  {[0, 1, 2].map((key) => <div className="trainer-row flex items-center justify-between gap-2 min-h-14.5 py-2 border-t border-ui-line wrap-anywhere" key={key}><Skeleton width="40%" /><Skeleton width="80px" /></div>)}
                 </div>
               </>
             ) : visible?.length ? (
               <ul className="trainer-list">
                 {visible.map((trainer) => (
-                  <li className="trainer-row" key={trainer.id}>
+                  <li className="trainer-row flex items-center justify-between gap-2 min-h-14.5 py-2 border-t border-ui-line wrap-anywhere" key={trainer.id}>
                     <div>
                       <strong>{trainer.name}</strong>
                       <small>{trainer.futureSessionCount} {trainer.futureSessionCount === 1 ? "future session" : "future sessions"}</small>

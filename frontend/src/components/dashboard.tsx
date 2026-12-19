@@ -594,7 +594,7 @@ export default function Dashboard({
                         </th>
                       );
                     })}
-                    <th scope="col" className="actions-head">
+                    <th scope="col" className="text-right">
                       Actions
                     </th>
                   </tr>

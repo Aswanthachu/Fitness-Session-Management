@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { Skeleton } from "./ui/skeleton";
 
 const date = new Intl.DateTimeFormat(undefined, {
@@ -53,7 +54,7 @@ export default function SessionInsights({
             ))}
           </ul>
         ) : state ? (
-          <p className="insight-empty">{state}</p>
+          <p className="text-ui-muted mt-3.75">{state}</p>
         ) : (
           <ul className="status-bars">
             {totals.map(({ label, count }) => (
@@ -62,8 +63,8 @@ export default function SessionInsights({
                 <strong>{count}</strong>
                 <span className="status-track" aria-hidden="true">
                   <i
-                    className={`status-${label.toLowerCase().replaceAll(" ", "-")}`}
-                    style={{ width: `${(count / max) * 100}%` }}
+                    className={`w-(--progress-width) status-${label.toLowerCase().replaceAll(" ", "-")}`}
+                    style={{ "--progress-width": `${(count / max) * 100}%` } as CSSProperties}
                   />
                 </span>
               </li>
@@ -82,7 +83,7 @@ export default function SessionInsights({
           <ol aria-hidden="true">
             {[0, 1, 2].map((index) => (
               <li key={index}>
-                <span className="skeleton-stack">
+                <span className="skeleton-stack grid gap-1.25 min-w-0">
                   <Skeleton width="40px" />
                   <Skeleton width="28px" height="8px" />
                 </span>
@@ -91,7 +92,7 @@ export default function SessionInsights({
             ))}
           </ol>
         ) : state || !upcoming.length ? (
-          <p className="insight-empty">{state ?? "No upcoming sessions."}</p>
+          <p className="text-ui-muted mt-3.75">{state ?? "No upcoming sessions."}</p>
         ) : (
           <ol>
             {upcoming.map((row) => (

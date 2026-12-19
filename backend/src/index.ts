@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import express from "express";
+import helmet from "helmet";
 import { createAuthController } from "./controller/authController.ts";
 import { createTrainerController } from "./controller/trainerController.ts";
 import { registerAuthRoutes } from "./routes/authRoutes.ts";
@@ -18,7 +19,13 @@ export function createApp(
   secureCookies = process.env.AUTH_SECURE_COOKIE !== "false",
 ) {
   const app = express();
-  app.disable("x-powered-by");
+  app.use(helmet({
+    // Keep localhost HTTP usable without relaxing the rest of the policy.
+    strictTransportSecurity: secureCookies,
+    contentSecurityPolicy: {
+      directives: { upgradeInsecureRequests: secureCookies ? [] : null },
+    },
+  }));
   app.use((_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

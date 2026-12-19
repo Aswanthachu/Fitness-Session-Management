@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run src/lib"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "^5.2.0",

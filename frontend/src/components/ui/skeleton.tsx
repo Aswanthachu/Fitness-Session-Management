@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export function Skeleton({
   width,
   height,
@@ -11,7 +13,7 @@ export function Skeleton({
     <span
       aria-hidden="true"
       className={`skeleton ${className}`}
-      style={{ width, height }}
+      style={{ "--skeleton-width": width, "--skeleton-height": height } as CSSProperties}
     />
   );
 }

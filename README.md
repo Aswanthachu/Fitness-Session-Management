@@ -1,6 +1,8 @@
 # Formline | Fitness Session Management
 
-Formline lets a training administrator create, view, edit, delete, and update the status of fitness sessions. The dashboard shows total, upcoming, and completed counts, a status breakdown, and the next five scheduled sessions. Search matches session titles, client names, and trainer names. The schedule uses a table on desktop and compact cards on mobile.
+Formline is a training workspace for scheduling fitness sessions, managing trainers, and reviewing session history. Admins manage sessions and the trainer directory; viewers have read-only access. The dashboard shows session totals, a status breakdown, and upcoming sessions. The schedule supports search, date and status filters, sorting, and pagination on desktop and mobile.
+
+**Guide:** [Local setup](#run-with-docker) | [Tests](#tests) | [Architecture](#architecture) | [API docs](#rest-api) | [Deploy to Render](#hosted-deployment-on-render) | [Rollback](#rollback)
 
 ## Run with Docker
 
@@ -13,13 +15,14 @@ cp -n frontend/.env.example frontend/.env
 
 Compose loads both example files as defaults. Optional `.env` files in those directories override them. Keep `API_INTERNAL_URL=http://api:4000` in the frontend container. Compose supplies `DATABASE_URL` to the API and migration job from the PostgreSQL settings. Do not put database credentials in either service env file.
 
-Start the stack:
+Start the stack and check its status:
 
 ```sh
-docker compose up --build
+docker compose up -d --build --wait
+docker compose ps -a
 ```
 
-Open <http://localhost:3000>. The stack starts PostgreSQL, applies the SQL migrations, starts Express, and then starts Next.js. Only the web port is published, on `127.0.0.1`. The local database trusts connections on its isolated Compose network. Do not use that mode for a shared deployment.
+Open <http://localhost:3000>. Compose starts PostgreSQL, runs the one-time `migrate` job, then starts Express and Next.js. An `Exited (0)` status for `migrate` is expected. Only the web port is published, on `127.0.0.1`; the API and database stay on Docker networks. Create an account before signing in. The local database trusts connections on its isolated network; do not use that mode for a shared deployment.
 
 ```sh
 docker compose exec api node -e "fetch('http://127.0.0.1:4000/health').then(async r => { console.log(await r.text()); process.exitCode = r.ok ? 0 : 1 })"
@@ -41,7 +44,11 @@ pnpm --filter fitness-sessions-api build
 AUTH_SECURE_COOKIE=false PORT=4000 pnpm --filter fitness-sessions-api start
 ```
 
-In a second terminal, run `API_INTERNAL_URL=http://127.0.0.1:4000 pnpm --filter fitness-sessions-web dev`. This overrides the Docker service URL if `frontend/.env` exists. Use `pnpm build` for the production build. Use a separate, disposable PostgreSQL database for `TEST_DATABASE_URL`, then run `pnpm test`. The API tests create and remove a randomly named schema. Frontend tests run in jsdom and do not require PostgreSQL.
+In a second terminal, run `API_INTERNAL_URL=http://127.0.0.1:4000 pnpm --filter fitness-sessions-web dev`. This overrides the Docker service URL if `frontend/.env` exists. Use `pnpm build` for the production build.
+
+## Tests
+
+Run `pnpm test:unit` for the backend and frontend unit tests without PostgreSQL. For the full suite, set `TEST_DATABASE_URL` to a separate, disposable PostgreSQL database and run `pnpm test`. The API integration tests create and remove a randomly named schema. The frontend suite includes component tests in jsdom and server-side proxy tests in Node.js.
 
 ## Seed an admin account
 
@@ -80,9 +87,14 @@ Admins can create, edit, delete, and change session status. Viewers can list and
 
 ## Architecture
 
-- `frontend`: Next.js App Router, strict TypeScript, Tailwind CSS, Vitest, and locally served Manrope. The browser calls same-origin routes. Next.js forwards the requests to the internal Express URL at runtime.
-- `backend/src/index.ts` starts Express and registers routes from `backend/src/generated/routes/routes.ts`. TSOA generates the routes and `backend/src/generated/swagger.json` from controllers. Request validation remains in `backend/src/request/`, and `backend/src/repo/` uses Prisma ORM with PostgreSQL. Related writes run in one transaction.
-- The backend follows the Micro-ATS entry point, TSOA controllers, generated routes, and Swagger layout. It uses Prisma and PostgreSQL instead of Mongoose and MongoDB. The backend build generates Prisma Client, generates routes and the OpenAPI spec, and compiles TypeScript. Run `pnpm --filter fitness-sessions-api tsoa:generate` after changing a controller. Do not edit the generated files by hand.
+```text
+Browser -> Next.js same-origin /api routes -> Express -> Prisma -> PostgreSQL
+          forwards the session cookie       checks session and role
+```
+
+- `frontend`: Next.js App Router, TypeScript, Tailwind CSS, and locally served Manrope. Route handlers in `frontend/src/app/api/` forward requests through `frontend/src/lib/proxyApi.ts` to the runtime `API_INTERNAL_URL`. The browser does not call the backend origin directly.
+- `backend/src/index.ts`: Express entry point, Helmet headers, health checks, and route registration. Authentication, sessions, and trainers have separate modules in `backend/src/routes/`, `backend/src/controller/`, `backend/src/request/`, and `backend/src/model/`. Repository modules handle data access using Prisma.
+- TSOA generates the session routes and OpenAPI spec as part of the backend build. `backend/src/helper/utils/openApiDocument.ts` combines that spec with the Express auth, trainer, and health routes. Regenerate after changing a TSOA controller with `pnpm --filter fitness-sessions-api tsoa:generate`; do not edit generated files by hand.
 - `backend/src/prisma/migrations`: PostgreSQL stores sessions, clients, and trainers. Sessions reference client and trainer rows. The database enforces foreign keys, duration, non-empty text, and status. Prisma tracks applied migrations in `_prisma_migrations`. The separate migration job runs before the API. Do not edit an applied migration.
 - The schema treats exact trimmed names as unique within each role. Clients are reused by name. Trainers are managed separately at `/trainers`, and sessions are assigned by trainer ID. Renaming a trainer updates the displayed name in all linked sessions. Trainers with future sessions cannot be removed. Removing a trainer archives the directory entry and preserves past assignments. Adding the same name restores an archived trainer.
 - TanStack Query manages authentication, sessions, and trainer API data. Successful session writes update the cached list and invalidate affected queries. React Hook Form manages sign-in, session, and trainer forms. Zustand manages workspace UI state such as search, filters, sorting, pagination, and dialogs. Search, filtering, and pagination run locally; move them to the server for larger schedules.
@@ -103,11 +115,14 @@ For an existing Compose volume, run the same `migrate resolve` command through t
 
 ## REST API
 
-Swagger UI is at `/api-docs/` on the Express server. The generated OpenAPI document is at `/api-docs.json`. The default local Express address is `http://127.0.0.1:4000` when running outside Docker.
+Swagger UI is at `/api-docs/` on the Express server. `/api-docs.json` documents sessions, trainers, authentication, and health. To try protected routes from Swagger UI, sign in with `POST /api/auth/login` first; the browser sends the session cookie on subsequent requests. Write operations require `X-Formline-Request: 1`. The default local Express address is `http://127.0.0.1:4000` when running outside Docker.
 
 | Method | Path | Success |
 | --- | --- | --- |
 | GET | `/health` | `200` if the database responds, `503` otherwise |
+| POST | `/api/auth/login` | `200`, returns the account and sets the session cookie |
+| GET | `/api/auth/me` | `200`, returns the current account |
+| POST | `/api/auth/logout` | `204`, revokes the session and clears the cookie |
 | GET | `/api/sessions` | `200`, sessions ordered by start time, then ID |
 | POST | `/api/sessions` | `201`, session with its UUID and a `Location` header |
 | GET | `/api/sessions/:id` | `200`, one session with creation time and activity history |
@@ -138,7 +153,7 @@ The duration must be an integer from 1 to 1440 minutes. The status must be `Sche
 
 ## CI, deployment, and rollback
 
-GitHub Actions installs locked dependencies, tests against disposable PostgreSQL, builds both workspaces and their Docker images, and smoke-tests Compose. Hosted releases are opt-in and only run after CI passes on the default branch. No cloud credentials are required to run locally.
+`.github/workflows/ci.yml` runs validation on pushes, pull requests, and manual runs. It installs locked dependencies, tests against disposable PostgreSQL, builds both workspaces and their Docker images, and smoke-tests Compose. The Render deployment job only runs after validation passes on the repository's default branch (currently `main`), outside pull requests, and when `ENABLE_RENDER_DEPLOY=true`. A push to `master` validates but does not deploy while `main` remains the default. No cloud credentials are required to run locally.
 
 ### Hosted deployment on Render
 
@@ -148,7 +163,8 @@ GitHub Actions installs locked dependencies, tests against disposable PostgreSQL
 2. In **formline-web > Environment**, set `API_INTERNAL_URL` to the public HTTPS URL of `formline-api`. The free web service uses the public API URL, not a private host name. On **formline-api**, the Blueprint sets `DATABASE_URL` from the managed database. Keep secure cookies enabled (the API defaults to enabled). For the first release only, add `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` to the API environment with a strong demo password. Use **Save only** on environment changes if offered; GitHub Actions will deploy both services. Remove the seed variables after you confirm sign-in.
 3. In GitHub, open **Settings > Environments** and create `render`. Add the settings in the table. Copy each service ID (`srv-...`) and public URL from its Render dashboard. Create a Render API key in your account settings and enter it as a GitHub secret, never in the repository.
 4. In Render Postgres, copy the **External Database URL** for GitHub Actions. Use TLS (`sslmode=require` if the URL has no SSL setting) and configure database **Access Control** so the runner can connect. Prefer a runner with known egress if you need an IP allowlist. The API continues to use Render's internal connection URL. Do not copy the database URL into the frontend or share it in logs.
-5. Set the repository variable `ENABLE_RENDER_DEPLOY` to `true`. Run **Actions > Fitness application CI > Run workflow** on the default branch, or push to that branch. The deploy job runs only after CI passes, applies Prisma migrations, deploys and health-checks the API, then deploys and smoke-tests the web service through its API proxy.
+5. Confirm both Render services are linked to the GitHub release branch (`main` by default). Keep Render auto-deploy off; the workflow releases the exact Git commit that passed CI.
+6. For an existing environment, record the last known-good commit and take a PostgreSQL backup before deploying a schema change. Set the repository variable `ENABLE_RENDER_DEPLOY` to `true`. Run **Actions > Fitness application CI > Run workflow** on the default branch, or push to that branch. The job applies Prisma migrations, deploys and health-checks the API, then deploys and smoke-tests the web service through its API proxy. Confirm that both services show the expected commit as **Live**.
 
 | GitHub location | Required settings |
 | --- | --- |
@@ -158,7 +174,13 @@ GitHub Actions installs locked dependencies, tests against disposable PostgreSQL
 
 For a live demo, open the API `/health` and then open the web URL before trying to sign in. Free web services sleep after 15 minutes inactive and share a workspace quota. The Next.js proxy times out after eight seconds, which is shorter than a possible cold start. Free Render PostgreSQL expires after 30 days; export any data you want to keep before then. Confirm sign-in and create, update, and delete a sample session before sharing the URL.
 
-For a schema-compatible rollback, redeploy the same previous Git commit on both services from their Render deployment history. Do not reverse applied migrations automatically. If the old code is incompatible with the new schema, prefer a forward fix or pause writes and restore a verified backup to a fresh database. Restoring can discard writes made after the backup.
+### Rollback
+
+1. Set `ENABLE_RENDER_DEPLOY=false` to prevent new GitHub-triggered releases. Check GitHub Actions and Render for deployments already in progress; changing the flag does not stop a release that has already started.
+2. Identify the last known-good commit and check that it works with the currently applied database schema. If it does, redeploy that same commit on both Render services using their deployment history: API first, then web. Leave the database and its migration history intact.
+3. Confirm the API `/health` returns `200`, the web page loads, and the web `/api/auth/me` returns `401 AUTH_REQUIRED` in a signed-out browser. Sign in and verify the affected workflow before re-enabling deployments. Fix or revert the bad change on `main` so a later deploy does not reintroduce it.
+
+If the old code is incompatible with the current schema, prefer a forward fix. If restoring is necessary, pause writes, preserve a backup of the current database, restore a verified pre-release backup into a fresh database, and validate it with the matching application version before switching traffic. A restore can discard writes made after the backup. Do not run automated down migrations or delete the current database volume.
 
 ### Other self-hosted Docker Compose deployments
 
@@ -170,8 +192,20 @@ For a schema-compatible rollback, redeploy the same previous Git commit on both 
 
 ## Demonstration
 
-- [Desktop dashboard](docs/dashboard-desktop.png)
-- [Tablet dashboard](docs/dashboard-tablet.png)
-- [Mobile dashboard](docs/dashboard-mobile.png)
+The screenshots use fictional training data. The desktop dashboard shows session totals, the upcoming timeline, and the sortable schedule.
+
+![Desktop dashboard with session totals, upcoming timeline, and training schedule](docs/dashboard-desktop.png)
+
+- [Tablet dashboard](docs/dashboard-tablet.png): the same overview in a narrower layout.
+- [Mobile dashboard](docs/dashboard-mobile.png): the schedule switches from a table to session cards.
+- [Trainer directory](docs/trainers-desktop.png): search trainers and see their future session counts.
+
+To try it locally, [start the Docker stack](#run-with-docker), [create an admin account](#seed-an-admin-account), and load the demo sessions:
+
+```sh
+docker compose exec -T api node backend/src/scripts/seed-demo-sessions.mjs
+```
+
+Sign in at <http://localhost:3000>, filter the schedule by date or status, open a session to view its activity, and switch to **Trainers** to see the directory.
 
 Frontend starter: [ixartz/Next-js-Boilerplate](https://github.com/ixartz/Next-js-Boilerplate) at `67daa8bf7abe0712c246a8425d30e5edc158a066`. The project adapts its App Router structure, Next.js base config, TypeScript config, Tailwind, and Vitest setup. It omits demo pages and hosted integrations. See [the starter license](docs/IXARTZ-LICENSE). The Express HTTP/repository split uses Micro-ATS as a reference; it does not depend on MongoDB or Micro-ATS.

@@ -21,7 +21,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
         options: >-
-          --health-cmd 'pg_isready -h 127.0.0.1 -U tempo -d tempo_test'
+          --health-cmd "pg_isready -h 127.0.0.1 -U tempo -d tempo_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
@@ -42,10 +42,10 @@ jobs:
           status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/sessions)
           test "$status" = 401
       - name: Print container logs on failure
-        if: failure()
+        if: failure() && hashFiles('compose.yaml') != ''
         run: docker compose logs
       - name: Remove ephemeral containers and data
-        if: always()
+        if: always() && hashFiles('compose.yaml') != ''
         run: docker compose down -v
 
   deploy-render:

@@ -143,7 +143,8 @@ small {
 }
 .sidebar nav {
   display: grid;
-  gap: 7px;
+  gap: 9px;
+  padding-inline-end: 10px;
 }
 .sidebar nav p {
   display: none;
@@ -151,9 +152,9 @@ small {
 .sidebar nav a {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding-inline: 9px;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 15px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--muted);
@@ -970,6 +971,11 @@ form > .muted + .alert {
   }
   .sidebar nav {
     display: flex;
+    flex-wrap: wrap;
+    padding-inline-end: 0;
+  }
+  .sidebar nav a {
+    padding-inline: 12px;
   }
   .sidebar-foot {
     order: 1;
@@ -1004,32 +1010,58 @@ form > .muted + .alert {
     clip-path: inset(50%);
     overflow: hidden;
   }
-  .table-panel tbody {
-    display: block;
+  .schedule-table-panel:has(table) {
+    border: 0;
+    background: transparent;
   }
-  .table-panel tr {
+  .schedule-table-panel tbody {
+    display: grid;
+    gap: 9px;
+  }
+  .schedule-table-panel tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 7px 10px;
-    padding: 9px 12px;
-    border-bottom: 1px solid var(--border);
+    align-items: start;
+    gap: 9px 12px;
+    padding: 11px 13px 7px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: linear-gradient(145deg, var(--raised), var(--panel) 58%);
   }
-  .table-panel :is(td, td:first-child, td:last-child) {
+  .schedule-table-panel :is(td, td:first-child, td:last-child) {
     display: block;
+    min-width: 0;
     padding: 0;
     border: 0;
   }
-  .table-panel td:first-child {
+  .schedule-table-panel td:first-child,
+  .schedule-table-panel td:last-child {
     grid-column: 1 / -1;
   }
-  .table-panel td:last-child {
-    align-self: end;
+  .schedule-table-panel td:first-child {
+    padding-bottom: 7px;
+    border-bottom: 1px solid var(--border);
   }
-  .table-panel td:not(:first-child):not(:last-child)::before {
+  .schedule-table-panel .session-cell {
+    gap: 9px;
+  }
+  .schedule-table-panel td:last-child {
+    border-top: 1px solid var(--border);
+    padding-top: 2px;
+  }
+  .schedule-table-panel td:not(:first-child):not(:last-child)::before {
     display: block;
     content: attr(data-label);
+    margin-bottom: 2px;
     color: var(--muted);
     font-size: 10px;
+    font-weight: 700;
+  }
+  .schedule-table-panel .row-actions {
+    gap: 5px;
+  }
+  .schedule-table-panel .row-actions .icon-button {
+    border-radius: 10px;
   }
   .row-actions .icon-button,
   .table-footer .icon-button {
@@ -1082,9 +1114,6 @@ form > .muted + .alert {
 @media (max-width: 350px) {
   .form-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .table-panel td:last-child {
-    grid-column: 1 / -1;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

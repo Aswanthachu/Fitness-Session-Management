@@ -1,8 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { trainerRequest, type Trainer } from "../lib/trainers";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { useShallow } from "zustand/react/shallow";
+import { apiRequest, sessionDetails, sessionList, trainerList, type Session, type SessionInput, type Status } from "../lib/api-client";
+import { useWorkspaceUi, type Direction, type SessionDialog as Modal, type SortKey } from "./providers";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -23,8 +27,8 @@ import {
 import SessionInsights from "./session-insights";
 import { ScheduleDatePicker } from "./schedule-date-picker";
 import { ScheduleSkeleton } from "./schedule-skeleton";
-import { SessionDetails, type SessionDetail } from "./session-details";
-import { SessionDateTime } from "./session-date-time";
+import { SessionDetails } from "./session-details";
+import { SessionDateTime, type ScheduleFields } from "./session-date-time";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { Skeleton } from "./ui/skeleton";
 import { Select } from "./ui/select";
@@ -35,16 +39,6 @@ const statuses = [
   "Completed",
   "Cancelled",
 ] as const;
-type Status = (typeof statuses)[number];
-type SessionInput = {
-  title: string;
-  clientName: string;
-  trainerId: string;
-  startsAt: string;
-  durationMinutes: number;
-  status: Status;
-};
-type Session = SessionInput & { id: string; trainerName: string };
 const sortColumns = [
   { key: "title", label: "Session / Client", short: "Session" },
   { key: "trainerName", label: "Trainer", short: "Trainer" },
@@ -52,8 +46,6 @@ const sortColumns = [
   { key: "durationMinutes", label: "Duration", short: "Duration" },
   { key: "status", label: "Status", short: "Status" },
 ] as const;
-type SortKey = (typeof sortColumns)[number]["key"];
-type Direction = "ascending" | "descending";
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const sortOptions = sortColumns.flatMap(({ key, short }) =>
   (["ascending", "descending"] as const).map((direction) => ({
@@ -73,17 +65,12 @@ function compareSessions(a: Session, b: Session, key: SortKey) {
   return collator.compare(a[key], b[key]) ||
     (key === "title" ? collator.compare(a.clientName, b.clientName) : 0);
 }
-type Modal =
-  | { mode: "create"; row?: undefined }
-  | { mode: "edit" | "view" | "delete"; row: Session };
 type DialogProps = Modal & {
   busy: boolean;
   error: string;
   close: () => void;
   submit: (input?: SessionInput) => void;
 };
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "The request failed. Try again.";
 const pageSize = 6;
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const timeFormat = new Intl.DateTimeFormat(undefined, {
@@ -108,47 +95,6 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
-async function request(
-  path: string,
-  method: string,
-  body?: SessionInput | { status: Status },
-  signal?: AbortSignal,
-) {
-  const response = await fetch(`/api/sessions${path}`, {
-    method,
-    signal,
-    headers: {
-      "X-Formline-Request": "1",
-      ...(body !== undefined && { "Content-Type": "application/json" }),
-    },
-    ...(body !== undefined && {
-      body: JSON.stringify(body),
-    }),
-  });
-  if (!response.ok) {
-    if (response.status === 401)
-      window.dispatchEvent(new Event("formline:unauthorized"));
-    const result = await response.json();
-    const detail = result.error?.details?.[0];
-    throw new Error(
-      detail?.field
-        ? `${detail.field}: ${detail.message}`
-        : result.error?.message || "The request failed. Try again.",
-    );
-  }
-  return response;
-}
-
-async function api<T>(...args: Parameters<typeof request>): Promise<T> {
-  const response = await request(...args);
-  const result = await response.json();
-  return result.data;
-}
-
-function loadSessionDetails(id: string, signal: AbortSignal) {
-  return api<SessionDetail>(`/${id}`, "GET", undefined, signal);
-}
-
 function formatLocalInput(value: string) {
   const instant = new Date(value);
   return new Date(instant.getTime() - instant.getTimezoneOffset() * 60_000)
@@ -159,18 +105,17 @@ function formatLocalInput(value: string) {
 function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
   const [element, setDialogElement] = useState<HTMLDialogElement | null>(null);
   const [draft, setDraft] = useState<SessionInput>();
-  const [missingDate, setMissingDate] = useState(false);
-  const [trainers, setTrainers] = useState<Trainer[]>();
-  const [trainerError, setTrainerError] = useState("");
   const needsTrainer = mode === "create" || mode === "edit";
-  useEffect(() => {
-    if (!needsTrainer) return;
-    const controller = new AbortController();
-    trainerRequest<Trainer[]>("GET", undefined, undefined, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setTrainers(result); })
-      .catch(() => { if (!controller.signal.aborted) setTrainerError("Could not load trainers. Close this form and try again."); });
-    return () => controller.abort();
-  }, [needsTrainer]);
+  const { data: trainers, error: trainerError } = useQuery({ ...trainerList, enabled: needsTrainer });
+  const edit = mode === "edit";
+  const fields = edit ? { ...row, startsAt: formatLocalInput(row.startsAt) } : defaults;
+  const { control, register, handleSubmit, formState } = useForm<ScheduleFields>({
+    defaultValues: {
+      title: fields.title, clientName: fields.clientName, trainerId: fields.trainerId,
+      durationMinutes: fields.durationMinutes, status: fields.status,
+      sessionDate: fields.startsAt.slice(0, 10), sessionTime: fields.startsAt.slice(11, 16),
+    },
+  });
   const cancelButton = useRef<HTMLButtonElement>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -193,10 +138,6 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
     submitButton.current?.focus();
   }
 
-  const edit = mode === "edit";
-  const fields = edit
-    ? { ...row, startsAt: formatLocalInput(row.startsAt) }
-    : defaults;
   const trainerOptions = (trainers ?? []).map(({ id, name }) => ({ value: id, label: name }));
   if (trainers && edit && !trainerOptions.some(({ value }) => value === row.trainerId)) {
     trainerOptions.unshift({ value: row.trainerId, label: `${row.trainerName} (archived)` });
@@ -207,38 +148,20 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
     view: "Session details",
     delete: "Delete session",
   }[mode];
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (mode === "delete") return submit();
-    if (draft) return submit(draft);
-    const form = new FormData(event.currentTarget);
-    const value = (key: string) => String(form.get(key) ?? "");
-    const sessionDate = value("sessionDate");
-    const sessionTime = value("sessionTime");
-    if (!sessionDate) {
-      setMissingDate(true);
-      element?.querySelector<HTMLButtonElement>(".session-date-trigger")?.focus();
-      return;
-    }
-    if (!sessionTime) return;
+  const saveFields = handleSubmit(({ sessionDate, sessionTime, ...values }) => {
     const startsAt = `${sessionDate}T${sessionTime}`;
-    const instant =
-      edit && startsAt === fields.startsAt
-        ? new Date(row.startsAt)
-        : new Date(startsAt);
-    const status = statuses.find((option) => option === value("status"));
-    const trainerId = value("trainerId");
-    if (!status || !trainerId) return;
-    const input = {
-      title: value("title"),
-      clientName: value("clientName"),
-      trainerId,
-      startsAt: Number.isFinite(instant.getTime()) ? instant.toISOString() : "",
-      durationMinutes: Number(value("durationMinutes")),
-      status,
-    };
+    const instant = edit && startsAt === fields.startsAt ? new Date(row.startsAt) : new Date(startsAt);
+    const input = { ...values, startsAt: instant.toISOString() };
     if (edit) setDraft(input);
     else submit(input);
+  });
+  function submitForm(event: FormEvent<HTMLFormElement>) {
+    if (mode === "delete" || draft) {
+      event.preventDefault();
+      submit(draft);
+    } else {
+      void saveFields(event);
+    }
   }
   return (
     <dialog
@@ -264,9 +187,9 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
         </button>
       </div>
       {mode === "view" ? (
-        <SessionDetails row={row} load={loadSessionDetails} />
+        <SessionDetails row={row} />
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={submitForm}>
           {mode === "delete" ? (
             <p className="muted">
               Delete <strong>{row.title}</strong>? This action cannot be undone.
@@ -276,8 +199,7 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
               <label className="wide">
                 Session title
                 <input
-                  name="title"
-                  defaultValue={fields.title}
+                  {...register("title", { required: true, maxLength: 120 })}
                   required
                   maxLength={120}
                   placeholder="e.g. Strength foundations"
@@ -286,53 +208,39 @@ function Dialog({ mode, row, busy, error, close, submit }: DialogProps) {
               <label>
                 Client name
                 <input
-                  name="clientName"
-                  defaultValue={fields.clientName}
+                  {...register("clientName", { required: true, maxLength: 120 })}
                   required
                   maxLength={120}
                 />
               </label>
               <div className="form-field">
                 <span>Trainer</span>
-                <Select
-                  label="Trainer"
-                  name="trainerId"
-                  defaultValue={fields.trainerId}
-                  options={trainerOptions}
-                  placeholder={trainers ? "Select a trainer" : "Loading trainers..."}
-                  disabled={!trainerOptions.length}
-                  required
-                  container={element}
-                />
+                <Controller control={control} name="trainerId" rules={{ required: "Select a trainer." }} render={({ field }) => (
+                  <Select label="Trainer" value={field.value} onValueChange={field.onChange}
+                    options={trainerOptions} placeholder={trainers ? "Select a trainer" : "Loading trainers..."}
+                    disabled={!trainerOptions.length} container={element} />
+                )} />
                 {trainers?.length === 0 && <Link href="/trainers" className="timeline-link">Add a trainer first</Link>}
-                {trainerError && <p role="alert">{trainerError}</p>}
+                {trainerError && <p role="alert">Could not load trainers. Close this form and try again.</p>}
+                {formState.errors.trainerId && <p role="alert">{formState.errors.trainerId.message}</p>}
               </div>
-              <SessionDateTime
-                initial={fields.startsAt}
-                container={element}
-                missingDate={missingDate}
-                onDateChange={() => setMissingDate(false)}
-              />
+              <SessionDateTime control={control} container={element} />
               <label>
                 Duration (min)
                 <input
-                  name="durationMinutes"
+                  {...register("durationMinutes", { required: true, valueAsNumber: true, min: 1, max: 1440 })}
                   type="number"
                   min={1}
                   max={1440}
-                  defaultValue={fields.durationMinutes}
                   required
                 />
               </label>
               <div className="form-field">
                 <span>Status</span>
-                <Select
-                  label="Status"
-                  name="status"
-                  defaultValue={fields.status}
-                  options={statuses}
-                  container={element}
-                />
+                <Controller control={control} name="status" render={({ field }) => (
+                  <Select label="Status" value={field.value} onValueChange={field.onChange}
+                    options={statuses} container={element} />
+                )} />
               </div>
             </div>
           )}
@@ -385,39 +293,29 @@ export default function Dashboard({
   canWrite?: boolean;
   onSignOut?: () => Promise<void>;
 }) {
-  const [rows, setRows] = useState<Session[]>([]);
+  const client = useQueryClient();
+  const sessions = useQuery(sessionList);
+  const rows = sessions.data ?? [];
+  const loading = sessions.isPending;
   const [now, setNow] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [reload, setReload] = useState(0);
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("All statuses");
-  const [selectedDate, setSelectedDate] = useState<Date>();
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<{ key: SortKey; direction: Direction }>({ key: "startsAt", direction: "ascending" });
-  const [dialog, setDialog] = useState<Modal | null>(null);
-  const [pending, setPending] = useState(false);
-  const [changing, setChanging] = useState<string | null>(null);
-  const [formError, setFormError] = useState("");
-  const [error, setError] = useState("");
+  const { query, filter, selectedDate, page, sort, dialog, update } = useWorkspaceUi(useShallow((state) => ({
+    query: state.query, filter: state.filter, selectedDate: state.selectedDate, page: state.page,
+    sort: state.sort, dialog: state.dialog, update: state.update,
+  })));
+  const [signOutError, setSignOutError] = useState("");
   const [notice, setNotice] = useState("");
+  const saveMutation = useMutation({
+    mutationFn: ({ path, method, input }: { path: string; method: string; input?: SessionInput }) =>
+      apiRequest<Session>(path, { method, body: input }),
+  });
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: Status }) =>
+      apiRequest<Session>(`/sessions/${id}/status`, { method: "PATCH", body: { status } }),
+  });
+  const pending = saveMutation.isPending;
+  const formError = saveMutation.error?.message ?? "";
+  const error = signOutError || statusMutation.error?.message || sessions.error?.message;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api<Session[]>("", "GET", undefined, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          setRows(result);
-          setLoading(false);
-        }
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) {
-          setError(failure.message);
-          setLoading(false);
-        }
-      });
-    return () => controller.abort();
-  }, [reload]);
   useEffect(() => {
     const update = () => setNow(Date.now());
     update();
@@ -462,65 +360,55 @@ export default function Dashboard({
   const activePage = Math.min(page, pages);
   const start = (activePage - 1) * pageSize;
   const visible = matched.slice(start, start + pageSize);
-  const busy = loading || pending || changing !== null;
+  const busy = loading || pending || statusMutation.isPending;
 
   function changeSort(key: SortKey, direction: Direction) {
-    setSort({ key, direction });
-    setPage(1);
+    update({ sort: { key, direction }, page: 1 });
   }
 
   function show(modal: Modal) {
     if (modal.mode !== "view" && !canWrite) return;
-    setFormError("");
+    saveMutation.reset();
     setNotice("");
-    setDialog(modal);
+    update({ dialog: modal });
   }
   function put(row: Session) {
-    setRows((previous) =>
-      [...previous.filter((entry) => entry.id !== row.id), row].sort(
-        (a, b) =>
-          a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id),
+    client.setQueryData(sessionList.queryKey, (previous) =>
+      [...(previous ?? []).filter((entry) => entry.id !== row.id), row].sort(
+        (a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id),
       ),
     );
+    void client.invalidateQueries({ queryKey: sessionDetails(row.id).queryKey });
   }
   async function submit(input?: SessionInput) {
     if (!canWrite || busy || !dialog || dialog.mode === "view") return;
-    setPending(true);
-    setFormError("");
+    const { mode, row } = dialog;
     try {
-      const { mode, row } = dialog;
       if (mode === "delete") {
-        await request(`/${row.id}`, "DELETE");
-        setRows((previous) => previous.filter((entry) => entry.id !== row.id));
+        await saveMutation.mutateAsync({ path: `/sessions/${row.id}`, method: "DELETE" });
+        client.setQueryData(sessionList.queryKey, (previous) => previous?.filter((entry) => entry.id !== row.id));
+        client.removeQueries({ queryKey: sessionDetails(row.id).queryKey });
         setNotice("Session deleted.");
       } else if (input) {
-        put(
-          mode === "create"
-            ? await api<Session>("", "POST", input)
-            : await api<Session>(`/${row.id}`, "PUT", input),
-        );
+        put(await saveMutation.mutateAsync({ path: row ? `/sessions/${row.id}` : "/sessions", method: row ? "PUT" : "POST", input }));
         setNotice(mode === "create" ? "Session created." : "Session updated.");
       }
-      setDialog(null);
-    } catch (failure) {
-      setFormError(errorText(failure));
-    } finally {
-      setPending(false);
+      void client.invalidateQueries({ queryKey: trainerList.queryKey, refetchType: "none" });
+      update({ dialog: null });
+    } catch {
+      // TanStack Query exposes the failure to the dialog.
     }
   }
   async function changeStatus(row: Session, value: string) {
     const status = statuses.find((option) => option === value);
     if (!canWrite || busy || !status) return;
-    setChanging(row.id);
-    setError("");
+    setSignOutError("");
     setNotice("");
     try {
-      put(await api<Session>(`/${row.id}/status`, "PATCH", { status }));
+      put(await statusMutation.mutateAsync({ id: row.id, status }));
       setNotice("Status updated.");
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      setChanging(null);
+    } catch {
+      // Keep the cached row unchanged on a failed write.
     }
   }
 
@@ -554,8 +442,8 @@ export default function Dashboard({
         section="overview"
         canWrite={canWrite}
         onSignOut={onSignOut && (() => {
-          setError("");
-          void onSignOut().catch(() => setError("Could not sign out. Try again."));
+          setSignOutError("");
+          void onSignOut().catch(() => setSignOutError("Could not sign out. Try again."));
         })}
       />
       <main id="overview">
@@ -566,8 +454,7 @@ export default function Dashboard({
           <ScheduleDatePicker
             value={selectedDate}
             onChange={(date) => {
-              setSelectedDate(date);
-              setPage(1);
+              update({ selectedDate: date, page: 1 });
             }}
           />
         </div>
@@ -644,8 +531,7 @@ export default function Dashboard({
                   placeholder="Search sessions"
                   value={query}
                   onChange={(event) => {
-                    setQuery(event.target.value);
-                    setPage(1);
+                    update({ query: event.target.value, page: 1 });
                   }}
                 />
               </label>
@@ -653,8 +539,7 @@ export default function Dashboard({
                 label="Filter by status"
                 value={filter}
                 onValueChange={(status) => {
-                  setFilter(status);
-                  setPage(1);
+                  update({ filter: status, page: 1 });
                 }}
                 options={["All statuses", ...statuses]}
               />
@@ -677,9 +562,9 @@ export default function Dashboard({
               <button
                 className="secondary"
                 onClick={() => {
-                  setError("");
-                  setLoading(true);
-                  setReload(reload + 1);
+                  setSignOutError("");
+                  statusMutation.reset();
+                  void sessions.refetch();
                 }}
                 disabled={busy}
               >
@@ -687,7 +572,7 @@ export default function Dashboard({
               </button>
             </div>
           )}
-          <div className="table-panel" aria-busy={loading}>
+          <div className="table-panel schedule-table-panel" aria-busy={loading}>
             {loading ? (
               <ScheduleSkeleton />
             ) : visible.length ? (
@@ -835,7 +720,7 @@ export default function Dashboard({
                     className="icon-button"
                     aria-label="Previous page"
                     disabled={activePage === 1}
-                    onClick={() => setPage(activePage - 1)}
+                    onClick={() => update({ page: activePage - 1 })}
                   >
                     <ChevronLeft size={17} />
                   </button>
@@ -846,7 +731,7 @@ export default function Dashboard({
                     className="icon-button"
                     aria-label="Next page"
                     disabled={activePage === pages}
-                    onClick={() => setPage(activePage + 1)}
+                    onClick={() => update({ page: activePage + 1 })}
                   >
                     <ChevronRight size={17} />
                   </button>
@@ -874,7 +759,7 @@ export default function Dashboard({
             {...dialog}
             busy={pending}
             error={formError}
-            close={() => setDialog(null)}
+            close={() => update({ dialog: null })}
             submit={submit}
           />
         )}

@@ -1,90 +1,64 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { accountQuery, apiRequest, type Account } from "../lib/api-client";
+import { useWorkspaceUi } from "./providers";
 import { Activity } from "lucide-react";
 import Dashboard from "./dashboard";
 import TrainerManagement from "./trainer-management";
 import { Skeleton } from "./ui/skeleton";
 
-type Account = { email: string; role: "admin" | "viewer" };
-const marker = { "X-Formline-Request": "1" };
+type Credentials = { email: string; password: string };
 
 export default function AccessGate({ section = "dashboard" }: { section?: "dashboard" | "trainers" }) {
-  const [account, setAccount] = useState<Account | null>(null);
-  const [checking, setChecking] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const client = useQueryClient();
+  const resetUi = useWorkspaceUi((state) => state.reset);
+  const { data: account, isPending: checking, error: checkError } = useQuery(accountQuery);
+  const [expired, setExpired] = useState(false);
+  const { register, handleSubmit, reset } = useForm<Credentials>();
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/auth/me", { signal: controller.signal })
-      .then(async (response) => {
-        if (response.ok) setAccount((await response.json()).data);
-        else if (response.status !== 401)
-          setError("Cannot check your session. Try signing in again.");
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setError("Cannot reach Formline. Try again.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setChecking(false);
-      });
     const expire = () => {
-      setAccount(null);
-      setError("Your session ended. Sign in again.");
+      void client.cancelQueries({ queryKey: accountQuery.queryKey });
+      client.setQueryData(accountQuery.queryKey, null);
+      client.removeQueries({ queryKey: ["workspace"] });
+      resetUi();
+      setExpired(true);
     };
     window.addEventListener("formline:unauthorized", expire);
-    return () => {
-      controller.abort();
-      window.removeEventListener("formline:unauthorized", expire);
-    };
-  }, []);
+    return () => window.removeEventListener("formline:unauthorized", expire);
+  }, [client, resetUi]);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const fields = new FormData(event.currentTarget);
-    setError("");
-    setBusy(true);
-    try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { ...marker, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: fields.get("email"),
-          password: fields.get("password"),
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(result.error?.message || "Sign-in failed. Try again.");
-      setAccount(result.data);
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Sign-in failed. Try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function signOut() {
-    const response = await fetch("/api/auth/logout", {
-      method: "POST",
-      headers: marker,
-    });
-    if (!response.ok) throw new Error("Could not sign out. Try again.");
-    setAccount(null);
-  }
+  const signIn = useMutation({
+    gcTime: 0,
+    mutationFn: (body: Credentials) => apiRequest<Account>("/auth/login", { method: "POST", body }),
+    onSuccess: async (account) => {
+      await client.cancelQueries({ queryKey: accountQuery.queryKey });
+      client.setQueryData(accountQuery.queryKey, account);
+      reset();
+      signIn.reset();
+    },
+  });
+  const signOut = useMutation({
+    mutationFn: () => apiRequest<void>("/auth/logout", { method: "POST" }),
+    onSuccess: async () => {
+      await client.cancelQueries({ queryKey: accountQuery.queryKey });
+      client.setQueryData(accountQuery.queryKey, null);
+      client.removeQueries({ queryKey: ["workspace"] });
+      resetUi();
+      signIn.reset();
+    },
+  });
+  const busy = signIn.isPending;
+  const error = signIn.error?.message ?? (expired ? "Your session ended. Sign in again." : checkError?.message);
 
   if (account && section === "trainers")
-    return <TrainerManagement canWrite={account.role === "admin"} onSignOut={signOut} />;
+    return <TrainerManagement canWrite={account.role === "admin"} onSignOut={signOut.mutateAsync} />;
   if (account)
     return (
-      <Dashboard canWrite={account.role === "admin"} onSignOut={signOut} />
+      <Dashboard canWrite={account.role === "admin"} onSignOut={signOut.mutateAsync} />
     );
   return (
     <main className="access-screen">
@@ -114,12 +88,12 @@ export default function AccessGate({ section = "dashboard" }: { section?: "dashb
             </div>
           </>
         ) : (
-          <form onSubmit={signIn} className="access-form">
+          <form onSubmit={handleSubmit((values) => { setExpired(false); signIn.mutate(values); })} className="access-form">
             <label>
               Email
               <input
                 type="email"
-                name="email"
+                {...register("email", { required: true, maxLength: 254 })}
                 autoComplete="username"
                 required
                 maxLength={254}
@@ -129,7 +103,7 @@ export default function AccessGate({ section = "dashboard" }: { section?: "dashb
               Password
               <input
                 type="password"
-                name="password"
+                {...register("password", { required: true, maxLength: 128 })}
                 autoComplete="current-password"
                 required
                 maxLength={128}

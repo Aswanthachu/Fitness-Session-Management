@@ -2,34 +2,39 @@
 
 import { ChevronRight, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { trainerRequest, type Trainer } from "../lib/trainers";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { useShallow } from "zustand/react/shallow";
+import { apiRequest, trainerList, type Trainer } from "../lib/api-client";
+import { useWorkspaceUi, type TrainerDialog as Action } from "./providers";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { Skeleton } from "./ui/skeleton";
 
-type Action = { mode: "create" } | { mode: "edit" | "delete"; trainer: Trainer };
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Try again.";
 
 export default function TrainerManagement({ canWrite, onSignOut }: {
   canWrite: boolean;
   onSignOut: () => Promise<void>;
 }) {
-  const [trainers, setTrainers] = useState<Trainer[]>();
-  const [reload, setReload] = useState(0);
-  const [query, setQuery] = useState("");
-  const [action, setAction] = useState<Action>();
-  const [error, setError] = useState("");
-  const [formError, setFormError] = useState("");
+  const client = useQueryClient();
+  const { data: trainers, error: queryError, isPending: loading, refetch } = useQuery(trainerList);
+  const { query, action, update } = useWorkspaceUi(useShallow((state) => ({
+    query: state.trainerQuery, action: state.trainerAction, update: state.update,
+  })));
+  const { register, reset, handleSubmit, formState } = useForm<{ name: string }>({ defaultValues: { name: "" } });
+  const [signOutError, setSignOutError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    trainerRequest<Trainer[]>("GET", undefined, undefined, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setTrainers(data); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(errorText(failure)); });
-    return () => controller.abort();
-  }, [reload]);
+  const mutation = useMutation({
+    mutationFn: ({ action, name }: { action: Action; name?: string }) => {
+      const path = action.mode === "create" ? "/trainers" : `/trainers/${action.trainer.id}`;
+      const method = action.mode === "create" ? "POST" : action.mode === "edit" ? "PUT" : "DELETE";
+      return apiRequest<Trainer | undefined>(path, { method, body: name === undefined ? undefined : { name } });
+    },
+  });
+  const busy = mutation.isPending;
+  const error = signOutError || queryError?.message;
+  const formError = mutation.error?.message || formState.errors.name?.message;
 
   useEffect(() => {
     const element = dialog.current;
@@ -44,49 +49,46 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
   }, [action]);
 
   function open(next: Action) {
-    setFormError("");
+    mutation.reset();
     setNotice("");
-    setAction(next);
+    reset({ name: next.mode === "edit" ? next.trainer.name : "" });
+    update({ trainerAction: next });
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit(name?: string) {
     if (!action || busy || !canWrite) return;
-    setFormError("");
-    setBusy(true);
     try {
-      if (action.mode === "delete") {
-        const { id } = action.trainer;
-        await trainerRequest<void>("DELETE", id);
-        setTrainers((previous) => previous?.filter((trainer) => trainer.id !== id));
-        setNotice("Trainer removed.");
-      } else {
-        const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
-        const saved = await trainerRequest<Trainer>(
-          action.mode === "edit" ? "PUT" : "POST",
-          action.mode === "edit" ? action.trainer.id : undefined,
-          name,
-        );
-        setTrainers((previous) => [...(previous ?? []).filter(({ id }) => id !== saved.id), saved]
-          .sort((a, b) => a.name.localeCompare(b.name)));
-        setNotice(action.mode === "edit" ? "Trainer updated." : "Trainer added.");
-      }
-      setAction(undefined);
-    } catch (failure) {
-      setFormError(errorText(failure));
-    } finally {
-      setBusy(false);
+      const saved = await mutation.mutateAsync({ action, name });
+      client.setQueryData(trainerList.queryKey, (previous) => {
+        if (saved) return [...(previous ?? []).filter(({ id }) => id !== saved.id), saved]
+          .sort((a, b) => a.name.localeCompare(b.name));
+        return action.mode === "delete" ? previous?.filter(({ id }) => id !== action.trainer.id) : previous;
+      });
+      if (action.mode === "edit") void client.invalidateQueries({ queryKey: ["workspace", "sessions"] });
+      if (action.mode === "edit") void client.invalidateQueries({ queryKey: ["workspace", "session"] });
+      setNotice(action.mode === "delete" ? "Trainer removed." : action.mode === "edit" ? "Trainer updated." : "Trainer added.");
+      update({ trainerAction: undefined });
+    } catch {
+      // The mutation error is displayed in the form.
+    }
+  }
+
+  function submitForm(event: FormEvent<HTMLFormElement>) {
+    if (action?.mode === "delete") {
+      event.preventDefault();
+      void submit();
+    } else {
+      void handleSubmit(({ name }) => submit(name.trim()))(event);
     }
   }
 
   const visible = trainers?.filter(({ name }) => name.toLowerCase().includes(query.trim().toLowerCase()));
-  const loading = !trainers && !error;
   return (
     <div className="shell">
       <WorkspaceSidebar
         section="trainers"
         canWrite={canWrite}
-        onSignOut={() => void onSignOut().catch((failure) => setError(errorText(failure)))}
+        onSignOut={() => void onSignOut().catch((failure) => setSignOutError(errorText(failure)))}
       />
       <main>
         <div className="topline">
@@ -101,11 +103,11 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
             </div>
             {canWrite && <button type="button" className="primary" disabled={!trainers} onClick={() => open({ mode: "create" })}><Plus size={17} /> Add trainer</button>}
           </header>
-          {error && <p className="alert" role="alert">{error}{!trainers && <button type="button" className="secondary" onClick={() => { setError(""); setReload((n) => n + 1); }}>Retry</button>}</p>}
+          {error && <p className="alert" role="alert">{error}{!trainers && <button type="button" className="secondary" onClick={() => { setSignOutError(""); void refetch(); }}>Retry</button>}</p>}
           <div className="table-panel trainer-directory" aria-busy={loading}>
             <label className="search trainer-search">
               <Users size={16} aria-hidden="true" />
-              <input aria-label="Search trainers" placeholder="Search trainers" value={query} onChange={(event) => setQuery(event.target.value)} />
+              <input aria-label="Search trainers" placeholder="Search trainers" value={query} onChange={(event) => update({ trainerQuery: event.target.value })} />
             </label>
             {loading ? (
               <>
@@ -134,21 +136,21 @@ export default function TrainerManagement({ canWrite, onSignOut }: {
         </section>
         <p role="status" className={notice ? "toast" : "sr-only"}>{notice}</p>
         {action && (
-          <dialog ref={dialog} aria-labelledby="trainer-dialog-title" onCancel={(event) => { event.preventDefault(); if (!busy) setAction(undefined); }}>
+          <dialog ref={dialog} aria-labelledby="trainer-dialog-title" onCancel={(event) => { event.preventDefault(); if (!busy) update({ trainerAction: undefined }); }}>
             <div className="dialog-head">
               <h2 id="trainer-dialog-title">{action.mode === "create" ? "Add trainer" : action.mode === "edit" ? "Edit trainer" : "Delete trainer"}</h2>
             </div>
-            <form onSubmit={submit}>
+            <form onSubmit={submitForm}>
               {action.mode === "delete" ? (
                 <p className="muted">{action.trainer.futureSessionCount > 0
                   ? <>Reassign or delete the future sessions assigned to <strong>{action.trainer.name}</strong> before removing this trainer.</>
                   : <>Remove <strong>{action.trainer.name}</strong> from the trainer directory?</>}</p>
               ) : (
-                <div className="form-grid"><label className="wide">Trainer name<input name="name" required maxLength={120} defaultValue={action.mode === "edit" ? action.trainer.name : ""} /></label></div>
+                <div className="form-grid"><label className="wide">Trainer name<input {...register("name", { validate: (value) => Boolean(value.trim()) || "Enter a trainer name.", maxLength: 120 })} required maxLength={120} /></label></div>
               )}
               {formError && <p className="alert" role="alert">{formError}</p>}
               <div className="dialog-actions">
-                <button type="button" className="secondary" disabled={busy} onClick={() => setAction(undefined)}>Cancel</button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => update({ trainerAction: undefined })}>Cancel</button>
                 <button className={action.mode === "delete" ? "danger" : "primary"} disabled={busy || (action.mode === "delete" && action.trainer.futureSessionCount > 0)}>
                   {busy ? "Working..." : action.mode === "delete" ? "Confirm delete" : "Save trainer"}
                 </button>

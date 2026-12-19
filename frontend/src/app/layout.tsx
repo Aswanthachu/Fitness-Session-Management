@@ -1,3 +1,4 @@
+import { AppProviders } from "../components/providers";
 import type { ReactNode } from "react";
 import "@fontsource-variable/manrope/wght.css";
 import "react-day-picker/style.css";
@@ -11,7 +12,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><AppProviders>{children}</AppProviders></body>
     </html>
   );
 }

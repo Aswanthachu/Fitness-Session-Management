@@ -1,15 +1,21 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderComponent,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ReactElement } from "react";
+import { AppProviders } from "./providers";
 import AccessGate from "./access-gate";
 import Dashboard from "./dashboard";
 import TrainerManagement from "./trainer-management";
+
+function render(component: ReactElement) {
+  return renderComponent(component, { wrapper: AppProviders });
+}
 
 const row = {
   id: "bbd1f172-a9cc-49c3-8e26-bc1a805abf40",
@@ -52,6 +58,25 @@ test("shows loading placeholders until the session check finishes", async () => 
   expect(container.querySelector(".skeleton")).toBeNull();
 });
 
+test("signs in and signs out through the shared account query", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(Response.json({ data: { email: "admin@example.com", role: "admin" } }))
+    .mockResolvedValueOnce(Response.json({ data: [] }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetcher);
+  render(<AccessGate />);
+  fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "admin@example.com" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "local-test-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText("No sessions yet");
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Password")).value).toBe("");
+  expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+    "/api/auth/me", "/api/auth/login", "/api/sessions", "/api/auth/logout",
+  ]);
+});
+
 test("shows placeholders in each dashboard section until sessions arrive", async () => {
   let finish!: (response: Response) => void;
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
@@ -90,7 +115,7 @@ test("preserves the edit draft when going back and only saves after confirmation
   fireEvent.click(within(popup).getByRole("button", { name: "Back to editing" }));
   expect(title.value).toBe(edited.title);
   fireEvent.click(within(popup).getByRole("button", { name: "Save changes" }));
-  fireEvent.click(within(popup).getByRole("button", { name: "Confirm save" }));
+  fireEvent.click(await within(popup).findByRole("button", { name: "Confirm save" }));
   await screen.findByText("Session updated.");
   expect(fetcher).toHaveBeenLastCalledWith(
     `/api/sessions/${row.id}`,

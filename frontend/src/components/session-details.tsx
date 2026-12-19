@@ -1,27 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { sessionDetails, type Session } from "../lib/api-client";
 import { Skeleton } from "./ui/skeleton";
-
-type SessionSummary = {
-  id: string;
-  title: string;
-  clientName: string;
-  trainerName: string;
-  startsAt: string;
-  durationMinutes: number;
-  status: string;
-};
-type Change = { field: string; previous: string | number | null; next: string | number | null };
-export type SessionDetail = SessionSummary & {
-  createdAt: string | null;
-  history: {
-    id: string;
-    kind: "Created" | "Rescheduled" | "StatusChanged" | "Edited";
-    recordedAt: string;
-    changes: Change[];
-  }[];
-};
 
 const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const labels: Record<string, string> = {
@@ -37,28 +18,13 @@ function showValue(field: string, value: string | number | null) {
   return String(value);
 }
 
-export function SessionDetails({ row, load }: {
-  row: SessionSummary;
-  load: (id: string, signal: AbortSignal) => Promise<SessionDetail>;
-}) {
-  const [detail, setDetail] = useState<SessionDetail>();
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    load(row.id, controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setDetail(data); })
-      .catch((failure) => {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load session history.");
-      });
-    return () => controller.abort();
-  }, [attempt, load, row.id]);
+export function SessionDetails({ row }: { row: Session }) {
+  const { data: detail, error, isLoading: loading, refetch } = useQuery(sessionDetails(row.id));
 
   const current = detail ?? row;
   const starts = new Date(current.startsAt);
   const ends = new Date(starts.getTime() + current.durationMinutes * 60_000);
   const lastUpdate = detail?.history.find(({ kind }) => kind !== "Created")?.recordedAt;
-  const loading = !detail && !error;
 
   return (
     <>
@@ -80,7 +46,7 @@ export function SessionDetails({ row, load }: {
         {loading ? (
           <div className="skeleton-stack" role="status"><span className="sr-only">Loading history...</span><Skeleton width="55%" /><Skeleton width="78%" /></div>
         ) : error ? (
-          <p role="alert">{error} <button type="button" className="secondary" onClick={() => { setError(""); setAttempt((n) => n + 1); }}>Retry</button></p>
+          <p role="alert">{error.message} <button type="button" className="secondary" onClick={() => void refetch()}>Retry</button></p>
         ) : detail?.history.length ? (
           <ol>
             {detail.history.map((event) => (
